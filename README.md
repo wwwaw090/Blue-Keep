@@ -14,6 +14,15 @@ A pixel board game for 2 to 4 players (humans or bots). Build the manor, take th
 2. On [Render](https://render.com): **New → Blueprint**, choose the repository, **Apply**.
 3. Open the URL, press **Host**, send friends the link.
 
+Using **New → Web Service** instead? Set these yourself:
+
+| Setting | Value |
+| --- | --- |
+| Build Command | `npm install --include=dev && npm run build` |
+| Start Command | `npm start` |
+
+`asset-pack/` holds the art and audio as text; the build restores anything missing from `public/`. Upload the whole folder.
+
 The free server sleeps after 15 idle minutes and takes about a minute to wake. Unfinished games are lost when it sleeps or redeploys.
 To keep them, set `DATABASE_URL` to any Postgres connection string (Neon has a free tier). The table creates itself.
 
@@ -34,5 +43,7 @@ Needs Node 22. A database is optional (see `.env.example`).
 | Sprites, rooms, UI textures (PNG) | `public/art/` |
 | Effects, music, narration (MP3) | `public/audio/` |
 | Rebuild art / audio | `tools/make_art.py`, `tools/make_audio.py` |
+
+After changing art or audio, run `node tools/pack_assets.mjs`.
 
 Font: Jersey 10 (SIL OFL). Narration: generated with Piper, voice `en_GB-alan-medium`.
