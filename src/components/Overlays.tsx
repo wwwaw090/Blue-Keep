@@ -304,7 +304,7 @@ export function Fight({ view, onMove, pops }: { view: View; onMove: (m: Move) =>
             : mine
               ? "Card played — the rest of the table is choosing"
               : waiting.length
-                ? `Still to play: ${waiting.map((h) => view.players[h].hero).map((h) => HEROES[h].name).join(", ")}`
+                ? `Still to play: ${waiting.map((h) => HEROES[h].name).join(", ")}`
                 : "Resolving…"}
         </p>
       </div>

@@ -53,6 +53,18 @@ describe("the encounter panel", () => {
     expect(page).not.toContain("Strike");
   });
 
+  it("does not trip over a hero number with no seat behind it", () => {
+    // waitingOn hands back hero numbers, not seat indexes: a table holding hero 4 crashed the stage
+    const { s, seat } = encounter();
+    const others = s.players.map((_, i) => i).filter((i) => i !== seat);
+    s.players[seat]!.hero = 3;
+    s.players[others[0]!]!.hero = 0;
+    s.players[others[1]!]!.hero = 1;
+    const page = html(view(s, s.players[seat]!.token, 4));
+    expect(page).toContain(HEROES[3].name);
+    expect(page).toContain("Still to play");
+  });
+
   it("name-tags a support card so a Rally reads as a buff", () => {
     const { s, seat, me } = encounter();
     s.players[seat].hero = 0; // Rally

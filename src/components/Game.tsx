@@ -246,10 +246,10 @@ function Table({ first, home }: { first: View; home: () => void }) {
       {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
       <p className="sr-only" role="status">
         {view.phase === "over"
-          ? `Hero ${(view.players[view.winner]?.hero ?? 0) + 1} wins in round ${view.round}`
+          ? `${HEROES[view.players[view.winner]?.hero ?? 0].name} wins in round ${view.round}`
           : view.phase === "fight" && view.fight
             ? `${GUARDIAN.name}: ${view.fight.hp} of ${view.fight.max} left, round ${view.fight.round} of ${GUARDIAN.rounds}.`
-            : `Round ${view.round}. Hero ${cur.hero + 1}'s turn.`}
+            : `Round ${view.round}. ${HEROES[cur.hero].name}'s turn.`}
       </p>
       <FxLayer fx={fx} view={view} />
       {view.phase === "over" && !playing && <Victory view={view} onAgain={() => void send({ t: "again" })} onHome={home} />}
