@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseAction } from "./action";
 import {
   DIRS,
   E,
@@ -407,6 +408,15 @@ describe("the guardian of the top tower", () => {
     s.turn = (seat + 1) % s.players.length;
     act(s, me.token, { t: "fight", move: "strike" });
     expect(s.fight!.picks[seat]).toBe("strike");
+  });
+
+  it("registers a special card that came in over the wire", () => {
+    // the API boundary used to drop "special", so the Rally card was clickable and dead
+    const { s, me, seat } = summoned(0, "stomp");
+    const action = parseAction({ t: "fight", move: "special" });
+    expect(action).toEqual({ t: "fight", move: "special" });
+    act(s, me.token, action!);
+    expect(s.fight!.picks[seat]).toBe("special");
   });
 
   it("takes one choice per hero per round", () => {

@@ -10,6 +10,15 @@ describe("parseAction", () => {
     expect(parseAction({ t: "emote", e: 0 })).toEqual({ t: "emote", e: 0 });
   });
 
+  it("lets every card in the encounter hand through", () => {
+    // a dropped "special" here is a card that looks playable and does nothing when clicked
+    expect(parseAction({ t: "fight", move: "strike" })).toEqual({ t: "fight", move: "strike" });
+    expect(parseAction({ t: "fight", move: "guard" })).toEqual({ t: "fight", move: "guard" });
+    expect(parseAction({ t: "fight", move: "special" })).toEqual({ t: "fight", move: "special" });
+    expect(parseAction({ t: "fight", move: "cheat" })).toBeNull();
+    expect(parseAction({ t: "fight" })).toBeNull();
+  });
+
   it("rejects the payload that used to throw inside the rules", () => {
     // these reach ROOMS[options[n]] in the engine, which is why the boundary validates
     expect(parseAction({ t: "pick", n: "toString", d: 5 })).toBeNull();

@@ -29,6 +29,7 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
   const [shown, setShown] = useState<View | null>(first);
   const [playing, setPlaying] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [fx, setFx] = useState<Fx | null>(null);
   const [floats, setFloats] = useState<Floater[]>([]);
   const [bubbles, setBubbles] = useState<Record<number, number>>({});
@@ -284,9 +285,11 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         body: JSON.stringify({ token: getToken(), action }),
       });
       if (res.ok) void receive(await res.json());
+      // a refused move used to vanish without a trace, which is how a whole card went dead
+      else if (res.status === 400) { setRefused(true); setTimeout(() => setRefused(false), 2400); }
     } catch { /* the poll reports connection trouble */ }
     sending.current = false;
   }, [code, receive]);
 
-  return { shown, playing, offline, fx, floats, bubbles, shake, pops, send };
+  return { shown, playing, offline, refused, fx, floats, bubbles, shake, pops, send };
 }

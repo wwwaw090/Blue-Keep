@@ -144,7 +144,7 @@ function PlayerCard({ view, p }: { view: View; p: number }) {
 }
 
 function Table({ first, home }: { first: View; home: () => void }) {
-  const { shown, playing, offline, fx, floats, bubbles, shake, pops, send } = useGame(first.code, first, home);
+  const { shown, playing, offline, refused, fx, floats, bubbles, shake, pops, send } = useGame(first.code, first, home);
   const [help, setHelp] = useState(false);
   const view = shown!;
   const mine = view.me >= 0 && view.turn === view.me && !playing;
@@ -239,6 +239,7 @@ function Table({ first, home }: { first: View; home: () => void }) {
       {view.phase === "over" && !playing && <Victory view={view} onAgain={() => void send({ t: "again" })} onHome={home} />}
       {help && <Help need={needOf(view)} onClose={() => { sfx("click"); setHelp(false); }} />}
       {offline && <div className="fixed left-1/2 top-3 z-50 -translate-x-1/2"><div className="panel tight text-white">Reconnecting…</div></div>}
+      {refused && <div className="fixed left-1/2 top-3 z-50 -translate-x-1/2"><div className="panel tight text-white">That move did not go through — tap it again</div></div>}
     </main>
   );
 }

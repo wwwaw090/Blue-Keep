@@ -42,8 +42,8 @@ export function parseAction(input: unknown): Action | null {
       return n === null || d === null ? null : { t: "pick", n, d };
     }
     case "fight": {
-      // the only two things a hero can do in an encounter
-      const move = a.move === "strike" || a.move === "guard" ? a.move : null;
+      // every card in the hand: strike, guard, and the character's own special
+      const move = a.move === "strike" || a.move === "guard" || a.move === "special" ? a.move : null;
       return move === null ? null : { t: "fight", move };
     }
     case "emote": {
