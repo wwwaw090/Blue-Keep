@@ -1,6 +1,6 @@
 "use client";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { H, ROOMS, THRONE, W, flagsOf, needOf, pathTo, reach, type View } from "@/game/engine";
+import { ANY, H, ROOMS, THRONE, W, flagsOf, needOf, pathTo, reach, wingOf, type View } from "@/game/engine";
 import type { Floater } from "@/game/useGame";
 import { Room, shownDoors } from "./Room";
 
@@ -64,6 +64,15 @@ function BoardView({ view, mine, floats, bubbles, shake, onGo }: Props) {
                 style={{ left: (i % W) * c, top: Math.floor(i / W) * c, width: c, height: c }}
               >
                 <img src="/art/blueprint.png" alt="" draggable={false} className="px absolute inset-0 size-full" />
+                {!cell && (() => {
+                  const wing = wingOf(view, i);
+                  const own = wing === view.me;
+                  const hue = wing === ANY ? "#ffd66e" : HUE[players[wing]?.hero ?? 0];
+                  return <span className="absolute inset-0" style={{ background: hue, opacity: own ? 0.22 : wing === ANY ? 0.12 : 0.08 }} />;
+                })()}
+                {cell && cell.owner !== undefined && cell.owner >= 0 && (
+                  <span className="absolute inset-0" style={{ boxShadow: `inset 0 0 0 ${c * 0.04}px ${HUE[players[cell.owner]?.hero ?? 0]}55` }} />
+                )}
                 {cell && (
                   <span key={cell.r} className="room-in absolute inset-0 block">
                     <Room room={cell.r} doors={shownDoors(cells, i, cell)} />

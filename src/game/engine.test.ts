@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANY,
   DIRS,
   E,
   H,
@@ -22,7 +23,9 @@ import {
   reach,
   stabilise,
   rotations,
+  mayBuild,
   tick,
+  wingOf,
   type BoardState,
   type Cell,
   type State,
@@ -34,7 +37,7 @@ const cell = (r: string, d: number): Cell => ({ r, d, it: [], flag: -1 });
 function board(at: number, built: Record<number, Cell>, key = 1): BoardState {
   const cells = Array<Cell | null>(W * H).fill(null);
   for (const [i, c] of Object.entries(built)) cells[Number(i)] = c;
-  return { cells, players: [{ pos: at, key }], round: 1 };
+  return { cells, players: [{ pos: at, key }], round: 1, entrances: [at] };
 }
 
 const TOKENS = ["a", "b", "c", "d"].map((c) => c.repeat(16));
@@ -219,5 +222,82 @@ describe("the turn clock", () => {
       tick(s, now);
     }
     expect(s.phase).toBe("over");
+  });
+});
+
+describe("each player builds in their own wing", () => {
+  /** the four corners, one per quarter */
+  const corner = (s: State, p: number) => s.entrances[p];
+
+  it("starts every hero inside the wing that belongs to them", () => {
+    const s = started(4);
+    expect(s.entrances).toEqual(s.players.map((p) => p.pos));
+    s.entrances.forEach((i, p) => expect(wingOf(s, i)).toBe(p));
+  });
+
+  it("keeps the other wings to their own heroes", () => {
+    const s = started(4);
+    for (let p = 0; p < 4; p++) {
+      expect(mayBuild(s, p, corner(s, p))).toBe(true);
+      for (let q = 0; q < 4; q++) if (q !== p) expect(mayBuild(s, p, corner(s, q))).toBe(false);
+    }
+  });
+
+  it("shares the middle row and column with the whole table", () => {
+    const s = started(4);
+    for (const i of [...TOWERS, THRONE]) {
+      expect(wingOf(s, i)).toBe(ANY);
+      for (let p = 0; p < 4; p++) expect(mayBuild(s, p, i)).toBe(true);
+    }
+  });
+
+  it("hands a quarter nobody entered to the whole table", () => {
+    const s = started(2); // heroes in the north-west and south-east corners
+    const empty = [8, 54]; // north-east and south-west
+    for (const i of empty) {
+      expect(wingOf(s, i)).toBe(ANY);
+      expect(mayBuild(s, 0, i)).toBe(true);
+      expect(mayBuild(s, 1, i)).toBe(true);
+    }
+  });
+
+  it("records who built a room, and refuses one in a rival wing", () => {
+    const s = started(4);
+    const p = s.turn, tok = s.players[p].token, at = corner(s, p);
+    act(s, tok, { t: "roll" });
+    // the foyer opens onto two squares in the hero's own quarter
+    const nb = (i: number, k: number) => {
+      const x = (i % W) + DIRS[k].dx, y = Math.floor(i / W) + DIRS[k].dy;
+      return x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x;
+    };
+    const to = DIRS.map((_, k) => nb(at, k)).find((j) => j >= 0 && !s.cells[j] && wingOf(s, j) === p)!;
+    act(s, tok, { t: "go", to });
+    expect(s.phase).toBe("draft");
+    expect(s.draft?.cell).toBe(to);
+    expect(wingOf(s, to)).toBe(p);
+
+    // the server refuses a square in a rival wing even if the draft is moved there
+    const rival = Array.from({ length: W * H }, (_, i) => i)
+      .find((i) => !s.cells[i] && wingOf(s, i) !== ANY && wingOf(s, i) !== p)!;
+    s.draft!.cell = rival;
+    act(s, tok, { t: "pick", n: 0, d: 0 });
+    expect(s.cells[rival]).toBeNull();
+
+    s.draft!.cell = to;
+    act(s, tok, { t: "pick", n: 0, d: 0 });
+    expect(s.cells[to]?.owner).toBe(p);
+  });
+
+  it("lets a hero boxed in by a rival wing dig out through their own doorway", () => {
+    const cells = Array<Cell | null>(W * H).fill(null);
+    const pos = 60; // deep in the south-east quarter
+    cells[pos] = cell("hall", N | E | S | WEST);
+    const s: BoardState = { cells, players: [{ pos, key: 1 }], round: 1, entrances: [0, 62, 8, 54] };
+    expect(wingOf(s, 61)).toBe(1); // the square east of the hero is a rival's
+    expect(mayBuild(s, 0, 61)).toBe(true); // nowhere else to go: dig out
+
+    // with an open room to walk into, the wing rule holds again
+    cells[pos - W] = cell("closet", 0);
+    expect(mayBuild(s, 0, 61)).toBe(false);
   });
 });
