@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action, Ev, View, WheelKind } from "./engine";
 import { say, sfx } from "./audio";
+import { SPECIALS } from "./engine";
 
 export type Fx =
   | { k: "dice"; p: number; dice: number[]; rolling: boolean }
@@ -9,6 +10,8 @@ export type Fx =
   | { k: "turn"; p: number }
   | { k: "ready"; p: number };
 export interface Floater { id: number; at: number; icon: string; n: number }
+/** a number or a word that pops over the encounter: damage, an item lost, a card's buff */
+export interface Pop { id: number; side: "foe" | "hero"; p?: number; text: string; tone: "hit" | "loss" | "gain" | "buff" }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,6 +40,14 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
   const version = useRef(first?.v ?? 0);
   const lastEv = useRef(first?.seq ?? 0);
   const sending = useRef(false);
+
+  const [pops, setPops] = useState<Pop[]>([]);
+  const popId = useRef(0);
+  const pop = useCallback((side: Pop["side"], text: string, tone: Pop["tone"], p?: number) => {
+    const id = ++popId.current;
+    setPops((x) => [...x, { id, side, text, tone, p }]);
+    setTimeout(() => setPops((x) => x.filter((y) => y.id !== id)), 1150);
+  }, []);
 
   const float = useCallback((id: number, at: number, icon: string, n: number) => {
     setFloats((f) => [...f, { id, at, icon, n }]);
@@ -160,13 +171,16 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         });
         await sleep(900);
         break;
-      case "pick":
+      case "pick": {
         edit((v) => { if (v.fight) v.fight.picks[e.p] = e.move; });
-        if (e.p !== me && e.move === "strike") sfx("sword", 0.25);
+        const pl = cur.current!.players[e.p];
+        if (e.move === "special") pop("hero", SPECIALS[pl.hero].name.toUpperCase(), "buff", e.p);
+        else if (e.p !== me) sfx(e.move === "strike" ? "sword" : "click", 0.25);
         break;
+      }
       case "hit":
         sfx("sword", 0.5);
-        float(e.id, cur.current!.players[e.p].pos, "sword", -e.dmg);
+        pop("foe", `-${e.dmg}`, "hit");
         await sleep(220);
         break;
       case "wound":
@@ -178,8 +192,13 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         break;
       case "claw":
         sfx("lose");
-        float(e.id, cur.current!.players[e.p].pos, "ghost", -1);
+        pop("hero", "−1 item", "loss", e.p);
         await sleep(320);
+        break;
+      case "safe":
+        sfx("click", 0.3);
+        pop("hero", "blocked", "buff", e.p);
+        await sleep(200);
         break;
       case "round":
         edit((v) => { if (v.fight) { v.fight.round = e.round; v.fight.intent = e.intent; v.fight.picks = v.players.map(() => null); } });
@@ -187,7 +206,7 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
       case "mend":
         edit((v) => { if (v.fight) v.fight.hp = e.hp; });
         sfx("gem", 0.5);
-        float(e.id, cur.current!.players[cur.current!.me]?.pos ?? 31, "gem", 2);
+        pop("foe", "+2", "gain");
         await sleep(260);
         break;
       case "slain":
@@ -206,7 +225,7 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         setTimeout(() => setBubbles((b) => { const n = { ...b }; delete n[e.p]; return n; }), 2200);
         break;
     }
-  }, [float]);
+  }, [float, pop]);
 
   const receive = useCallback(async (v: View) => {
     if (v.v < version.current) return;
@@ -269,5 +288,5 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
     sending.current = false;
   }, [code, receive]);
 
-  return { shown, playing, offline, fx, floats, bubbles, shake, send };
+  return { shown, playing, offline, fx, floats, bubbles, shake, pops, send };
 }

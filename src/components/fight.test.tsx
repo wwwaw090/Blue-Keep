@@ -26,7 +26,7 @@ function encounter(): { s: State; seat: number; me: ReturnType<typeof view> } {
   return { s, seat, me: view(s, me.token, 1) };
 }
 
-const html = (v: ReturnType<typeof view>) => renderToStaticMarkup(<Fight view={v} onMove={() => {}} />);
+const html = (v: ReturnType<typeof view>) => renderToStaticMarkup(<Fight view={v} pops={[]} onMove={() => {}} />);
 
 describe("the encounter panel", () => {
   it("deals a hand to a seated hero whose turn it is not", () => {
@@ -43,6 +43,15 @@ describe("the encounter panel", () => {
     const page = html(view(s, "z".repeat(16), 2));
     expect(page).toContain("Watching");
     expect(page).not.toContain("Strike");
+  });
+
+  it("name-tags a support card so a Rally reads as a buff", () => {
+    const { s, seat, me } = encounter();
+    s.players[seat].hero = 0; // Rally
+    s.fight!.picks[seat] = "special";
+    const page = renderToStaticMarkup(<Fight view={view(s, s.players[seat].token, 1)} pops={[{ id: 1, side: "hero", p: seat, tone: "buff", text: "RALLY" }]} onMove={() => {}} />);
+    expect(page).toContain("RALLY"); // the pop over the hero
+    expect(page).toContain(SPECIALS[0].name); // and the card standing on the table
   });
 
   it("telegraphs the guardian's next move", () => {

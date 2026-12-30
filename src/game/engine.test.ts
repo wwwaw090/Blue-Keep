@@ -387,14 +387,17 @@ describe("the guardian of the top tower", () => {
   });
 
   it("drives you back out if the table cannot finish it", () => {
-    const { s, me } = summoned();
+    // the bots keep playing after the fight, so read the repel off the log instead of the live state
+    const { s, me, seat } = summoned(0, "stomp");
     s.fight!.hp = 999;
-    for (let k = 0; k < GUARDIAN.rounds + 2 && s.fight; k++) {
+    for (let k = 0; k < GUARDIAN.rounds && s.fight; k++) {
       act(s, me.token, { t: "fight", move: "guard" });
       settleRound(s);
     }
-    expect(s.fight).toBeNull();
-    expect(me.pos).toBe(from);
+    const repel = s.events.find((e) => e.t === "repel" && e.tower === tower);
+    expect(repel).toBeTruthy();
+    expect(s.events.some((e) => e.t === "move" && e.p === seat && e.to === from)).toBe(true);
+    expect(s.events.some((e) => e.t === "flag" && e.i === tower)).toBe(false);
     expect(s.cells[tower]!.flag).toBe(-1);
   });
 
@@ -420,12 +423,12 @@ describe("the guardian of the top tower", () => {
     settleRound(rally.s);
     expect(rally.s.fight!.hp).toBe(guardianHp(2) - 3); // the rally does no damage itself: the bot's strike hits for 3
 
-    // Cleave: three damage, no sword spent
-    const cleave = summoned(1);
+    // Cleave: three damage, no sword spent (a stomp is chosen so the claw cannot pocket the sword)
+    const cleave = summoned(1, "stomp");
     cleave.me.sword = 1;
     act(cleave.s, cleave.me.token, { t: "fight", move: "special" });
     settleRound(cleave.s);
-    expect(cleave.s.fight!.hp).toBe(guardianHp(2) - 5);
+    expect(cleave.s.fight!.hp).toBe(guardianHp(2) - 5 + 2);
     expect(cleave.me.sword).toBe(1);
 
     // Ward: nobody loses an item even though nobody guarded
@@ -483,6 +486,36 @@ describe("who gets a hand in the encounter", () => {
     act(s, me.token, { t: "go", to: tower });
     act(s, me.token, { t: "fight", move: "guard" });
     expect(canPlay(view(s, me.token, 2))).toBe(false);
+  });
+
+  it("counts a Rally on every strike at the table, not just the hero's own", () => {
+    const { s, me, seat } = table();
+    me.hero = 0; // Rally
+    s.players.filter((p) => p.bot).forEach((p) => { p.hero = p.hero === 0 ? 2 : p.hero; p.sword = 0; });
+    me.sword = 0;
+    s.phase = "move";
+    s.steps = 3;
+    act(s, me.token, { t: "go", to: tower });
+    s.fight!.intent = "stomp"; // so the mend cannot muddy the arithmetic
+    const hp = s.fight!.hp;
+    act(s, me.token, { t: "fight", move: "special" });
+    tick(s, s.busy + 5000); // both bots strike
+    const hits = s.events.filter((e) => e.t === "hit").map((e) => (e as { dmg: number }).dmg);
+    expect(hits).toEqual([3, 3]); // two strikes of two, each one harder
+    expect(s.fight!.hp).toBe(Math.min(s.fight!.max, hp - 6) + 2);
+    expect(seat).toBeGreaterThanOrEqual(0);
+  });
+
+  it("shows a guard turning the guardian away", () => {
+    const { s, me } = table();
+    s.phase = "move";
+    s.steps = 3;
+    act(s, me.token, { t: "go", to: tower });
+    s.fight!.intent = "claw";
+    const seat = s.players.findIndex((p) => !p.bot);
+    act(s, me.token, { t: "fight", move: "guard" });
+    tick(s, s.busy + 5000);
+    expect(s.events.some((e) => e.t === "safe" && e.p === seat)).toBe(true);
   });
 
   it("gives a spectator no hand at all", () => {

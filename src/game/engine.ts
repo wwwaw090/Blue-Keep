@@ -96,6 +96,8 @@ export type Ev = { id: number } & (
   | { t: "hit"; p: number; dmg: number; sword: boolean }
   | { t: "wound"; hp: number; max: number; dmg: number }
   | { t: "claw"; p: number }
+  /** a guard (or a Ward) turned the guardian away, so the card visibly did something */
+  | { t: "safe"; p: number }
   | { t: "round"; tower: number; round: number; intent: Intent }
   | { t: "mend"; hp: number; max: number }
   | { t: "slain"; tower: number; by: number }
@@ -470,6 +472,10 @@ function resolveFight(s: State) {
       const open = s.players.map((_, p) => p).filter((p) => !safe(p) && holdsItem(s.players[p]));
       const targets = f.intent === "slam" ? open : open.length ? [pick(open)] : [];
       targets.forEach((p) => { emit(s, { t: "claw", p }); takeOne(s, p, -1); });
+      // a guard that held, or that shut a slam on everyone, is worth seeing: the card did something
+      s.players.forEach((pl, p) => {
+        if (f.picks[p] === "guard" && holdsItem(pl)) emit(s, { t: "safe", p });
+      });
     }
   }
 

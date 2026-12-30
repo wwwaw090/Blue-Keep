@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { DIRS, GUARDIAN, INTENTS, ROOMS, SPECIALS, WHEEL, canPlay, dirBetween, needOf, rotations, waitingOn, type Intent, type Move, type View } from "@/game/engine";
+import type { Pop } from "@/game/useGame";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -176,84 +177,136 @@ export function Victory({ view, onAgain, onHome }: { view: View; onAgain: () => 
 }
 
 /**
- * The guardian encounter. There is no clock: everyone plays a card and the round resolves
- * as soon as the last one lands. The golem telegraphs its next move above its head, so the
- * table can answer it with a guard, a ward or a feint.
+ * The guardian encounter, staged side-on: the party lines up on the left, the guardian holds
+ * the right with its telegraphed move floating above its head, and the hand fans along the
+ * bottom. There is no clock — the round resolves the moment the last card is played.
  */
 const INTENT_ICON: Record<Intent, string> = { claw: "sword", slam: "quake", stomp: "gem" };
 const SPECIAL_ICON: Record<number, string> = { 0: "crown", 1: "sword", 2: "lock", 3: "ghost" };
+const TONE: Record<Pop["tone"], string> = {
+  hit: "text-[#ffd66e] text-4xl sm:text-5xl",
+  loss: "text-[#ff7b7b] text-lg",
+  gain: "text-[#7fe08a] text-2xl",
+  buff: "text-[#8fd6ff] text-sm tracking-wide",
+};
 
-function Card({ icon, name, blurb, disabled, onClick }: { icon: string; name: string; blurb: string; disabled: boolean; onClick: () => void }) {
+function Card({ move, icon, name, blurb, kind, played, disabled, fan, onClick }: {
+  move: Move; icon: string; name: string; blurb: string; kind: string; played: boolean; disabled: boolean; fan: string; onClick: () => void;
+}) {
   return (
     <button type="button" disabled={disabled} onClick={onClick} aria-label={`${name}: ${blurb}`}
-      className={`parchment card flex w-[26vw] max-w-40 flex-col items-center gap-1 p-2 ${disabled ? "brightness-75 saturate-50" : "cursor-pointer"}`}>
-      <Icon n={icon} className="h-9 sm:h-12" />
+      className={`fcard parchment card relative flex w-[27vw] max-w-36 flex-col items-center gap-1 p-2 sm:w-36 ${disabled ? "brightness-[.8] saturate-[.6]" : "cursor-pointer"} ${played ? "ring-4 ring-[#ffd66e]" : ""}`}
+      style={{ ["--r" as string]: fan }}>
+      <Icon n={icon} className="h-8 sm:h-11" />
       <b className="text-center text-sm leading-tight text-[#4a2c18] sm:text-lg">{name}</b>
-      <span className="text-center text-[10px] leading-tight text-[#4a2c18]/80 sm:text-xs">{blurb}</span>
+      <span className="text-center text-[10px] leading-tight text-[#4a2c18]/80">{blurb}</span>
+      <span className="mt-0.5 w-full border-t-2 border-[#4a2c18]/25 pt-0.5 text-center text-[9px] uppercase tracking-[.16em] text-[#4a2c18]/70">{kind}</span>
+      {played && <span className="absolute -top-3 rounded bg-[#ffd66e] px-1 text-[10px] font-bold text-[#2a1a0c]">PLAYED</span>}
     </button>
   );
 }
 
-export function Fight({ view, onMove }: { view: View; onMove: (m: Move) => void }) {
+export function Fight({ view, onMove, pops }: { view: View; onMove: (m: Move) => void; pops: Pop[] }) {
   const f = view.fight!;
-  const me = view.players[view.me];
+  const playable = canPlay(view);
+  const mine = view.me >= 0 ? f.picks[view.me] : null;
   const waiting = waitingOn(view);
-  const hp = Math.round((f.hp / f.max) * 100);
+  const hp = Math.max(0, Math.round((f.hp / f.max) * 100));
   const intent = INTENTS[f.intent];
+  // the support cards already on the table, so a Rally is visible before the round even lands
+  const support = f.picks
+    .map((m, p) => (m === "special" ? { p, hero: view.players[p].hero } : null))
+    .filter((x): x is { p: number; hero: number } => !!x && x.hero !== 1)
+    .map((x) => ({ ...x, card: SPECIALS[x.hero] }));
+  const over = (side: Pop["side"], p?: number) =>
+    pops
+      .filter((x) => x.side === side && (p === undefined || x.p === p))
+      .map((x) => <span key={x.id} className={`fight-pop absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap font-bold drop-shadow-[2px_2px_0_#000] ${TONE[x.tone]}`}>{x.text}</span>);
+
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/75 py-3">
-      <div className="panel flex w-[min(94vw,52rem)] flex-col gap-2 p-3 sm:gap-3 sm:p-4" role="dialog"
-        aria-label={`${GUARDIAN.name}, ${f.hp} of ${f.max} health, round ${f.round}`}>
-        {/* the guardian, with the move it is about to make floating over its head */}
-        <div className="relative flex justify-center pt-9">
-          <div className="intent absolute left-1/2 top-0 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 border-2 border-black bg-[#101a33] px-2 py-1">
-            <Icon n={INTENT_ICON[f.intent]} className="h-6" />
-            <b className="text-[#ffd66e]">{intent.name}</b>
-            <span className="hidden text-sm text-white/75 sm:inline">{intent.blurb}</span>
-          </div>
-          <img src="/art/golem.png" alt={GUARDIAN.name} draggable={false} className={`px h-32 sm:h-44 ${f.intent === "stomp" ? "guardian-mend" : "guardian-ready"}`} />
+    <div className="fight-stage fixed inset-0 z-40 flex flex-col overflow-hidden" role="dialog"
+      aria-label={`${GUARDIAN.name}, ${f.hp} of ${f.max} health, round ${f.round}`}>
+      {/* the move the guardian is about to make, over the field */}
+      <div className="flex justify-end px-3 pt-2 sm:px-8">
+        <div className="intent flex w-max max-w-[80%] items-center gap-2 border-2 border-black bg-[#101a33] px-2 py-1">
+          <Icon n={INTENT_ICON[f.intent]} className="h-6" />
+          <b className="text-[#ffd66e]">{intent.name}</b>
+          <span className="hidden text-sm text-white/75 sm:inline">{intent.blurb}</span>
         </div>
+      </div>
 
-        <div className="flex items-center gap-2">
-          <div className="h-5 flex-1 border-2 border-black bg-black/60">
-            <div className="h-full bg-[#d8483f] transition-[width] duration-300" style={{ width: `${hp}%` }} />
-          </div>
-          <span className="land shrink-0 text-lg text-white">{f.hp}/{f.max}</span>
-          <span className="shrink-0 text-sm text-white/70">Round {f.round}/{GUARDIAN.rounds}</span>
-        </div>
-
-        {/* who is at the table, and the card each of them has played */}
-        <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="relative flex flex-1 items-end justify-between gap-2 px-2 pb-1 sm:px-8">
+        {/* the party, each hero under whatever card they have played */}
+        <div className="flex items-end gap-0.5 sm:gap-3">
           {view.players.map((p, i) => {
             const pick = f.picks[i];
             return (
-              <div key={i} className={`flex flex-col items-center gap-0.5 border-2 px-2 py-1 ${pick ? "border-[#ffd66e] bg-black/40" : "border-white/15 bg-black/20"}`}>
-                <Icon n={`face-${p.hero}`} className={`h-8 ${pick ? "" : "opacity-60"}`} />
-                <Icon n={pick === "guard" ? "door" : pick === "special" ? SPECIAL_ICON[p.hero] : pick === "strike" ? "sword" : "panel"}
-                  className={`h-4 ${pick ? "" : "opacity-15"}`} />
-                <span className={`text-[10px] leading-none ${i === view.me ? "text-[#ffd66e]" : "text-white/60"}`}>H{p.hero + 1}</span>
-              </div>
+              <figure key={i} className="relative flex flex-col items-center">
+                {over("hero", i)}
+                <img src={`/hero-${p.hero}.png`} alt={`Hero ${p.hero + 1}`} draggable={false}
+                  className={`px h-24 sm:h-36 ${pick ? "" : "opacity-70"} ${i === view.me ? "drop-shadow-[0_0_10px_#ffd66e]" : ""}`} />
+                <figcaption className={`mt-1 flex items-center gap-1 border-2 px-1 ${pick ? "border-[#ffd66e] bg-black/50" : "border-white/15"}`}>
+                  <Icon n={pick === "guard" ? "door" : pick === "special" ? SPECIAL_ICON[p.hero] : pick === "strike" ? "sword" : "panel"}
+                    className={`h-4 ${pick ? "" : "opacity-20"}`} />
+                  <span className={`text-[10px] leading-none ${i === view.me ? "text-[#ffd66e]" : "text-white/60"}`}>H{p.hero + 1}</span>
+                </figcaption>
+              </figure>
             );
           })}
         </div>
 
-        {canPlay(view) ? (
-          <div className="flex items-start justify-center gap-2">
-            <Card icon="sword" name="Strike" blurb="2 damage · a sword makes it 4" disabled={false} onClick={() => onMove("strike")} />
-            <Card icon="door" name="Guard" blurb="Keeps you out of its reach" disabled={false} onClick={() => onMove("guard")} />
-            <Card icon={SPECIAL_ICON[me.hero]} name={SPECIALS[me.hero].name} blurb={SPECIALS[me.hero].blurb} disabled={false} onClick={() => onMove("special")} />
+        {/* the guardian */}
+        <div className="relative flex w-[46%] max-w-[22rem] flex-col items-end">
+          {over("foe")}
+          <img src="/art/golem.png" alt={GUARDIAN.name} draggable={false}
+            className={`px h-36 -scale-x-100 sm:h-56 ${f.intent === "stomp" ? "guardian-mend" : "guardian-ready"}`} />
+          <div className="w-full">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm text-white/70">Round {f.round}/{GUARDIAN.rounds}</span>
+              <b className="land text-lg text-white drop-shadow-[2px_2px_0_#000] sm:text-2xl">{f.hp} / {f.max}</b>
+            </div>
+            <div className="h-4 w-full border-2 border-black bg-black/70">
+              <div className="h-full bg-gradient-to-r from-[#ff8a3d] to-[#d8483f] transition-[width] duration-500" style={{ width: `${hp}%` }} />
+            </div>
+            <div className="text-right text-sm text-white/70">{GUARDIAN.name}</div>
           </div>
-        ) : (
-          <p className="text-center text-lg text-white/80">
-            {view.me < 0
-              ? "Watching"
-              : f.picks[view.me]
-                ? "Card played — waiting for the table"
-                : waiting.length
-                  ? `Waiting for ${waiting.map((h) => `Hero ${h + 1}`).join(", ")}`
-                  : "Resolving…"}
-          </p>
+        </div>
+      </div>
+
+      {/* the floor, and the hand */}
+      <div className="fight-floor px-1 pb-2 pt-2">
+        {view.me >= 0 && <div className="fight-hand flex items-end justify-center gap-1 sm:gap-3">
+          <Card move="strike" icon="sword" name="Strike" kind="Attack" blurb="2 damage · a sword makes it 4" fan="-7deg"
+            played={mine === "strike"} disabled={!playable} onClick={() => onMove("strike")} />
+          <Card move="guard" icon="door" name="Guard" kind="Guard" blurb="Keeps you out of its reach" fan="0deg"
+            played={mine === "guard"} disabled={!playable} onClick={() => onMove("guard")} />
+          {view.me >= 0 && (
+            <Card move="special" icon={SPECIAL_ICON[view.players[view.me].hero]} name={SPECIALS[view.players[view.me].hero].name}
+              kind="Skill" blurb={SPECIALS[view.players[view.me].hero].blurb} fan="7deg"
+              played={mine === "special"} disabled={!playable} onClick={() => onMove("special")} />
+          )}
+        </div>}
+        {support.length > 0 && (
+          <div className="mt-1 flex flex-wrap justify-center gap-1">
+            {support.map((x) => (
+              <span key={x.p} className="intent-in flex items-center gap-1 border-2 border-black bg-[#101a33] px-2 py-0.5 text-xs text-white/85">
+                <Icon n={SPECIAL_ICON[x.hero]} className="h-4" />
+                <b className="text-[#ffd66e]">{x.card.name}</b>
+                <span className="hidden sm:inline">{x.card.blurb.toLowerCase()}</span>
+                <span className={x.p === view.me ? "text-[#ffd66e]" : "text-white/50"}>· Hero {x.hero + 1}</span>
+              </span>
+            ))}
+          </div>
         )}
+        <p className="mt-1 text-center text-sm text-white/75">
+          {view.me < 0
+            ? "Watching"
+            : mine
+              ? "Card played — the rest of the table is choosing"
+              : waiting.length
+                ? `Still to play: ${waiting.map((h) => `Hero ${h + 1}`).join(", ")}`
+                : "Resolving…"}
+        </p>
       </div>
     </div>
   );

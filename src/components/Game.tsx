@@ -144,7 +144,7 @@ function PlayerCard({ view, p }: { view: View; p: number }) {
 }
 
 function Table({ first, home }: { first: View; home: () => void }) {
-  const { shown, playing, offline, fx, floats, bubbles, shake, send } = useGame(first.code, first, home);
+  const { shown, playing, offline, fx, floats, bubbles, shake, pops, send } = useGame(first.code, first, home);
   const [help, setHelp] = useState(false);
   const view = shown!;
   const mine = view.me >= 0 && view.turn === view.me && !playing;
@@ -225,7 +225,7 @@ function Table({ first, home }: { first: View; home: () => void }) {
       </aside>
 
       {view.phase === "fight" && view.fight && (
-        <Fight view={view} onMove={(move) => { sfx("click"); void send({ t: "fight", move }); }} />
+        <Fight view={view} pops={pops} onMove={(move) => { sfx("click"); void send({ t: "fight", move }); }} />
       )}
       {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
       <p className="sr-only" role="status">
