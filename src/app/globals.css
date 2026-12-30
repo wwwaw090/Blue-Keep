@@ -85,10 +85,19 @@ button:enabled:hover > .spot, button:enabled:hover > .spot-new { background: #ff
 
 /* the encounter is staged like a side-on battle: party on the left, the guardian on the
    right, the hand fanned along the bottom edge */
-.fight-stage { background: radial-gradient(115% 75% at 72% 28%, #22355c 0%, #101a33 45%, #060a14 100%); }
+.fight-stage {
+  background-color: #070c18;
+  background-image:
+    radial-gradient(120% 90% at 68% 30%, #2b4370aa 0%, #101a33cc 45%, #060a14f2 100%),
+    url("/art/arena.png");
+  background-size: cover, cover;
+  background-position: center, center 62%;
+  image-rendering: pixelated;
+}
 .fight-floor {
-  background: linear-gradient(180deg, #0b1428 0%, #0a1122 100%);
+  background: linear-gradient(180deg, #060a14cc 0%, #060a14f2 45%, #04070f 100%);
   box-shadow: inset 0 14px 30px -18px #000, inset 0 0 0 2px #000;
+  backdrop-filter: blur(1px);
 }
 .fight-hand { perspective: 900px; }
 .fight-hand .fcard { transform: rotate(var(--r, 0deg)) translateY(var(--y, 0px)); transition: transform .18s ease, filter .18s ease; }

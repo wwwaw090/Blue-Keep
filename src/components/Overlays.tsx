@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { DIRS, GUARDIAN, INTENTS, ROOMS, SPECIALS, WHEEL, canPlay, dirBetween, needOf, rotations, waitingOn, type Intent, type Move, type View } from "@/game/engine";
+import { DIRS, GUARDIAN, HEROES, INTENTS, ROOMS, SPECIALS, WHEEL, canPlay, dirBetween, needOf, rotations, waitingOn, type Intent, type Move, type View } from "@/game/engine";
 import type { Pop } from "@/game/useGame";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
@@ -243,12 +243,12 @@ export function Fight({ view, onMove, pops }: { view: View; onMove: (m: Move) =>
             return (
               <figure key={i} className="relative flex flex-col items-center">
                 {over("hero", i)}
-                <img src={`/hero-${p.hero}.png`} alt={`Hero ${p.hero + 1}`} draggable={false}
+                <img src={`/art/hero-${p.hero}.png`} alt={HEROES[p.hero].name} draggable={false}
                   className={`px h-24 sm:h-36 ${pick ? "" : "opacity-70"} ${i === view.me ? "drop-shadow-[0_0_10px_#ffd66e]" : ""}`} />
-                <figcaption className={`mt-1 flex items-center gap-1 border-2 px-1 ${pick ? "border-[#ffd66e] bg-black/50" : "border-white/15"}`}>
+                <figcaption className={`mt-1 flex items-center gap-1 border-2 px-1.5 py-0.5 ${pick ? "border-[#ffd66e] bg-black/50" : "border-white/15"}`}>
                   <Icon n={pick === "guard" ? "door" : pick === "special" ? SPECIAL_ICON[p.hero] : pick === "strike" ? "sword" : "panel"}
-                    className={`h-4 ${pick ? "" : "opacity-20"}`} />
-                  <span className={`text-[10px] leading-none ${i === view.me ? "text-[#ffd66e]" : "text-white/60"}`}>H{p.hero + 1}</span>
+                    className={`h-3.5 ${pick ? "" : "opacity-20"}`} />
+                  <span className={`text-[11px] font-bold leading-none ${i === view.me ? "text-[#ffd66e]" : "text-white/70"}`}>{HEROES[p.hero].name}</span>
                 </figcaption>
               </figure>
             );
@@ -293,7 +293,7 @@ export function Fight({ view, onMove, pops }: { view: View; onMove: (m: Move) =>
                 <Icon n={SPECIAL_ICON[x.hero]} className="h-4" />
                 <b className="text-[#ffd66e]">{x.card.name}</b>
                 <span className="hidden sm:inline">{x.card.blurb.toLowerCase()}</span>
-                <span className={x.p === view.me ? "text-[#ffd66e]" : "text-white/50"}>· Hero {x.hero + 1}</span>
+                <span className={x.p === view.me ? "text-[#ffd66e]" : "text-white/50"}>· {HEROES[x.hero].name}</span>
               </span>
             ))}
           </div>
@@ -304,7 +304,7 @@ export function Fight({ view, onMove, pops }: { view: View; onMove: (m: Move) =>
             : mine
               ? "Card played — the rest of the table is choosing"
               : waiting.length
-                ? `Still to play: ${waiting.map((h) => `Hero ${h + 1}`).join(", ")}`
+                ? `Still to play: ${waiting.map((h) => view.players[h].hero).map((h) => HEROES[h].name).join(", ")}`
                 : "Resolving…"}
         </p>
       </div>

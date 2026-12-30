@@ -134,6 +134,14 @@ export const SPECIALS: Record<number, { name: string; blurb: string }> = {
   3: { name: "Feint", blurb: "The golem's intent fizzles" },
 };
 
+/** who sits in each seat: the lobby, the table and the encounter all name the same four */
+export const HEROES: Record<number, { name: string; title: string; blurb: string }> = {
+  0: { name: "Vesper", title: "the Fox", blurb: "A duellist in a scarlet cloak, and she fights better with an audience." },
+  1: { name: "Merrit", title: "the Owl", blurb: "Has already read this fight, and it ends badly for the golem." },
+  2: { name: "Pip", title: "the Frog", blurb: "Lantern in hand and herbs in pocket, keeping the whole table standing." },
+  3: { name: "Jasper", title: "the Cat", blurb: "Never fights fair, and never lets anyone pocket the cutlery." },
+};
+
 export interface Fight {
   /** the tower the guardian holds */
   tower: number;

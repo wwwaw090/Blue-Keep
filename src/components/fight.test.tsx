@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Fight } from "./Overlays";
-import { GUARDIAN, SPECIALS, W, act, newGame, view, type State } from "@/game/engine";
+import { GUARDIAN, HEROES, SPECIALS, W, act, newGame, view, type State } from "@/game/engine";
 
 const TOKENS = ["a", "b", "c"].map((c) => c.repeat(16));
 
@@ -38,6 +38,10 @@ describe("the encounter panel", () => {
     expect(page).not.toContain("Waiting for");
     // the side-on staging: the stage, the party on the left, the golem turned to face it
     expect(page).toContain("fight-stage");
+    // the party stands on its real sprites, under real names
+    expect(page).toContain(`/art/hero-${me.players[me.me].hero}.png`);
+    expect(page).not.toMatch(/src="\/hero-\d\.png"/);
+    expect(page).toContain(HEROES[me.players[me.me].hero].name);
     expect(page).toContain("fight-hand");
     expect(page).toContain("-scale-x-100");
   });

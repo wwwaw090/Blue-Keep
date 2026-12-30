@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { GUARDIAN, flagsOf, needOf, type Action, type View } from "@/game/engine";
+import { GUARDIAN, HEROES, SPECIALS, flagsOf, needOf, type Action, type View } from "@/game/engine";
 import { setMuted, sfx, say, unlock } from "@/game/audio";
 import { getToken, useGame } from "@/game/useGame";
 import { Board, HUE } from "./Board";
@@ -64,8 +64,13 @@ function Home({ enter }: { enter: (v: View) => void }) {
   return (
     <main className="scene title flex flex-col items-center justify-between gap-6 px-4 pb-[6vh] pt-[5vh]">
       <h1 className="w-full max-w-3xl"><img src="/art/logo.png" alt="Blue Keep" className="px float-logo mx-auto w-full" /></h1>
-      <div className="flex items-end justify-center">
-        {[0, 1, 2, 3].map((h) => <Icon key={h} n={`hero-${h}`} className="bob mx-0.5 h-[min(17vh,29vw)] sm:mx-3 sm:h-[22vh]" />)}
+      <div className="flex items-end justify-center gap-1 sm:gap-5">
+        {[0, 1, 2, 3].map((h) => (
+          <figure key={h} className="flex flex-col items-center">
+            <Icon n={`hero-${h}`} className="bob mx-0.5 h-[min(17vh,29vw)] sm:h-[22vh]" />
+            <figcaption className="mt-1 text-[11px] font-bold uppercase tracking-widest sm:text-sm" style={{ color: HUE[h] }}>{HEROES[h].name}</figcaption>
+          </figure>
+        ))}
       </div>
       <div className={`panel flex flex-wrap items-center justify-center gap-3 ${bad ? "quake-once" : ""}`}>
         <button type="button" disabled={busy} className="btn gold text-2xl" onClick={() => go("/api/games", { solo: true })}>Play</button>
@@ -100,10 +105,17 @@ function Lobby({ view, send, home }: { view: View; send: (a: Action) => void; ho
           const k = view.players.findIndex((p) => p.hero === h);
           const p = view.players[k], me = k >= 0 && k === view.me;
           return (
-            <div key={h} className="panel relative flex flex-col items-center gap-2" style={me ? { filter: `drop-shadow(0 0 12px ${HUE[h]})` } : undefined}>
-              <button type="button" disabled={!!p || view.me < 0} aria-label={`Play as hero ${h + 1}`} onClick={() => { sfx("click"); send({ t: "hero", hero: h }); }} className={p ? "" : "cursor-pointer"}>
+            <div key={h} className={`panel relative flex flex-col items-center gap-1 px-1.5 pt-1.5 ${me ? "ring-4" : ""}`} style={{ filter: me ? `drop-shadow(0 0 12px ${HUE[h]})` : undefined, ...(me ? { borderColor: HUE[h] } : {}) }}>
+              <button type="button" disabled={!!p || view.me < 0} aria-label={`Play as ${HEROES[h].name}`} onClick={() => { sfx("click"); send({ t: "hero", hero: h }); }} className={p ? "" : "cursor-pointer"}>
                 <Icon n={`hero-${h}`} className={`h-[13vh] sm:h-[24vh] ${p ? "bob" : "opacity-35 brightness-50 hover:opacity-80"}`} />
               </button>
+              <div className="text-center leading-none">
+                <div className="text-lg font-bold" style={{ color: HUE[h] }}>{HEROES[h].name}</div>
+                <div className="text-[10px] uppercase tracking-[.18em] text-white/45">{HEROES[h].title}</div>
+                <div className="mt-1 hidden text-[11px] leading-tight text-white/75 sm:block">
+                  <b className="text-[#ffd66e]">{SPECIALS[h].name}</b> · {SPECIALS[h].blurb.toLowerCase()}
+                </div>
+              </div>
               <div className="grid h-11 place-items-center text-xl font-bold" style={{ color: HUE[h] }}>
                 {me ? "You" : p && !p.bot ? <Icon n="crown" className="h-9" /> : view.host ? (
                   <button type="button" className={`btn small ${p ? "gold" : "blue"}`} aria-label={p ? "Remove bot" : "Add bot"} onClick={() => { sfx("click"); send({ t: "bot", hero: h }); }}>
@@ -115,6 +127,9 @@ function Lobby({ view, send, home }: { view: View; send: (a: Action) => void; ho
           );
         })}
       </div>
+      <p className="max-w-md text-center text-sm text-white/60">
+        Tap a champion to play them{view.host ? " · use + Bot to fill the other seats" : ""}
+      </p>
       <div className="flex items-center gap-3">
         <button type="button" className="btn blue text-2xl" onClick={() => { send({ t: "leave" }); home(); }}>Back</button>
         {view.host
@@ -132,6 +147,7 @@ function PlayerCard({ view, p }: { view: View; p: number }) {
     <div className={`panel tight flex min-w-0 flex-col items-center gap-1 transition-transform landscape:flex-row landscape:gap-2 ${turn ? "scale-[1.04]" : "opacity-80"}`} style={turn ? { filter: `drop-shadow(0 0 9px ${HUE[pl.hero]})` } : undefined}>
       <Icon n={`hero-${pl.hero}`} className="h-12 landscape:h-[clamp(44px,10vh,92px)]" />
       <div className="min-w-0">
+        <div className="text-center text-[11px] font-bold leading-tight landscape:text-left" style={{ color: HUE[pl.hero] }}>{HEROES[pl.hero].name}</div>
         <div className="flex">
           {Array.from({ length: Math.max(needOf(view), flags) }, (_, i) => <Icon key={i} n={i < flags ? `flag-${pl.hero}` : "flag-empty"} className="h-5 landscape:h-[clamp(24px,4.6vh,42px)]" />)}
         </div>
