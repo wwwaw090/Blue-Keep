@@ -15,8 +15,8 @@ A pixel board game for 2 to 4 players (humans or bots). Build the manor, take th
 | **Doors** | You can walk between two squares when there is a doorway on either side of the shared wall. A tower or the throne only opens where a room opens onto it, so a wall facing a tower really is a wall. |
 | **Blueprints** | Stepping onto an unbuilt square drafts three rooms. Pick one, rotate it with ⟳, pay its gems, and it is built under you. |
 | **Loot** | Rooms carry gems, keys, swords and chests. Chests give two random items. Room effects (boots, traps, dice, portals, ghosts) trigger once per room. |
-| **Towers** | Four towers hold the flags. A key captures an empty tower. A rival's tower needs a duel: one die each, and a sword spends for +2. A tie goes to the defender, and losing bounces you back. A capture ends your turn. |
-| **Bumping** | Stepping onto a rival who carries loot starts a duel; the loser hands over one item. |
+| **Towers** | Four towers hold the flags. A key captures an empty tower, and a capture ends your turn. A tower someone already holds stays theirs: heroes never duel, and you can walk straight through. |
+| **Heroes** | Nothing is fought between players. They share squares freely and nobody takes anything from anyone; the only thief left is the ghost. Swords are collected but do nothing yet — they become the co-op combat resource. |
 | **Flags** | Three flags open the throne — two in a four-player game, or once a game reaches round 13. Then walk onto the throne to win. |
 | **Event wheel** | Spins at the end of every full round: gems, keys, boots, loot, ghost, quake, swap, storm. |
 | **Turn clock** | 60 seconds. Miss it and a bot plays your seat until you act again. |
@@ -57,7 +57,7 @@ Server-authoritative and deliberately small — no websockets, no client game st
 
 - **One rules engine.** `src/game/engine.ts` is pure functions over a JSON `State`. The server runs every rule; the browser reuses the movement helpers to draw the glowing squares, so what you can click and what the server allows cannot drift apart.
 - **Polling.** The client asks `GET /api/games/CODE?v=<version>` about twice a second (every 2.5 s while the tab is hidden). The answer is `204` when the caller is already current, a full `View` otherwise. Actions go to `POST /api/games/CODE`.
-- **Events, not diffs.** Every rule emits a typed event with an id (`roll`, `move`, `duel`, `flag`, `wheel`, …). Clients replay the events they have not seen as animations, then adopt the authoritative view. The server keeps the last 80.
+- **Events, not diffs.** Every rule emits a typed event with an id (`roll`, `move`, `flag`, `wheel`, …). Clients replay the events they have not seen as animations, then adopt the authoritative view. The server keeps the last 80.
 - **Pacing.** Each event has a display duration (`DUR`), and the server schedules the next bot move after the animation queue would drain (`busy`). A game only advances while someone is polling — that is what keeps a free instance idle when nobody is playing.
 - **Scheduling.** `due_at` on each row says when the current player is due to move, so a poll that has nothing to do is answered without reading the game state.
 - **Storage.** `src/db/schema.ts` owns the table and the bootstrap SQL; a test fails if the two drift. Write paths take a row lock so simultaneous players cannot overwrite each other.
