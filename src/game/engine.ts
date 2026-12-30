@@ -76,8 +76,7 @@ export type Ev = { id: number } & (
   | { t: "place"; i: number; cell: Cell }
   | { t: "item"; p: number; k: Item; n: number; at: number }
   | { t: "steps"; p: number; n: number; trap?: boolean }
-  | { t: "duel"; a: number; b: number; da: number; db: number; sa: boolean; sb: boolean; win: number }
-  | { t: "flag"; i: number; p: number; steal: boolean }
+  | { t: "flag"; i: number; p: number }
   | { t: "ghost"; to: number; p: number }
   | { t: "wheel"; k: WheelKind }
   | { t: "loot"; i: number; it: Loot[] }
@@ -102,7 +101,6 @@ export interface State {
   cells: (Cell | null)[];
   ghost: number;
   used: number[];
-  fought: number[];
   draft: { cell: number; from: number; options: string[] } | null;
   winner: number;
   events: Ev[];
@@ -112,7 +110,7 @@ export interface State {
 }
 
 const DUR: Record<string, number> = {
-  roll: 1500, move: 300, place: 500, duel: 2900, flag: 1300, wheel: 4300, ghost: 900,
+  roll: 1500, move: 300, place: 500, flag: 1300, wheel: 4300, ghost: 900,
   steps: 350, item: 200, collapse: 700, storm: 700, swap: 600, loot: 200, turn: 500, win: 1000,
 };
 const TURN_MS = 60_000;
@@ -130,7 +128,7 @@ function emit(s: State, e: NewEv) {
 export function newGame(code: string): State {
   return {
     code, phase: "lobby", players: [], turn: 0, round: 1, steps: 0, bonus: 0, dice: [1, 1],
-    cells: [], ghost: THRONE, used: [], fought: [], draft: null, winner: -1,
+    cells: [], ghost: THRONE, used: [], draft: null, winner: -1,
     events: [], seq: 0, busy: 0, deadline: 0,
   };
 }
@@ -178,11 +176,6 @@ export function rotations(room: string, entry: number) {
   return out;
 }
 
-const hostile = (s: BoardState, p: number, i: number) => {
-  const c = s.cells[i];
-  return c?.r === "courtyard" && c.flag !== p && (c.flag >= 0 || s.players[p].key > 0);
-};
-
 /** every square the player can walk to with the given steps */
 export function reach(s: BoardState, p: number, max: number) {
   const from = s.players[p].pos;
@@ -192,7 +185,7 @@ export function reach(s: BoardState, p: number, max: number) {
   while (queue.length) {
     const i = queue.shift()!, d = dist.get(i)!;
     const c = s.cells[i];
-    if (d >= max || !c || (i !== from && (i === THRONE || hostile(s, p, i)))) continue;
+    if (d >= max || !c || (i !== from && i === THRONE)) continue;
     const next: number[] = [];
     for (let k = 0; k < 4; k++) {
       const j = step(i, k);
@@ -307,16 +300,6 @@ function haunt(s: State, p: number, stays: boolean) {
   if (s.ghost !== s.players[p].pos) emit(s, { t: "ghost", to: s.ghost, p: -1 });
 }
 
-function duel(s: State, a: number, b: number) {
-  const A = s.players[a], B = s.players[b];
-  const da = d6(), db = d6(), sa = A.sword > 0, sb = B.sword > 0;
-  if (sa) A.sword--;
-  if (sb) B.sword--;
-  const win = da + (sa ? 2 : 0) > db + (sb ? 2 : 0) ? a : b;
-  emit(s, { t: "duel", a, b, da, db, sa, sb, win });
-  return win === a;
-}
-
 /** returns false when the walk is interrupted */
 function enter(s: State, p: number, i: number): boolean {
   const pl = s.players[p], from = pl.pos, c = s.cells[i]!;
@@ -331,32 +314,16 @@ function enter(s: State, p: number, i: number): boolean {
     return false;
   }
   if (c.r === "courtyard") {
+    // a key claims an empty tower; a tower someone already holds stays theirs, because
+    // nobody fights over the keep any more
     if (c.flag === -1 && pl.key > 0) {
       gain(s, p, "key", -1);
       c.flag = p;
-      emit(s, { t: "flag", i, p, steal: false });
+      emit(s, { t: "flag", i, p });
       if (flagsOf(s, p) === needOf(s)) emit(s, { t: "ready", p });
       s.steps = 0; // a capture is the climax of a turn
-    } else if (c.flag >= 0 && c.flag !== p) {
-      if (duel(s, p, c.flag)) {
-        c.flag = p;
-        emit(s, { t: "flag", i, p, steal: true });
-        if (flagsOf(s, p) === needOf(s)) emit(s, { t: "ready", p });
-      s.steps = 0; // a capture is the climax of a turn
-      } else {
-        pl.pos = from; s.steps = 0;
-        emit(s, { t: "move", p, to: from });
-        return false;
-      }
     }
     return s.steps > 0;
-  }
-  if (c.r !== "foyer") {
-    const rival = s.players.findIndex((o, k) => k !== p && o.pos === i && !s.fought.includes(k) && o.gem + o.key + o.sword + pl.gem + pl.key + pl.sword > 0);
-    if (rival >= 0) {
-      s.fought.push(rival);
-      if (duel(s, p, rival)) takeOne(s, rival, p); else takeOne(s, p, rival);
-    }
   }
   if (s.ghost === i) haunt(s, p, false);
   for (const it of c.it) {
@@ -425,7 +392,7 @@ function settle(s: State) {
 }
 
 function beginTurn(s: State) {
-  s.phase = "roll"; s.steps = 0; s.used = []; s.fought = [];
+  s.phase = "roll"; s.steps = 0; s.used = [];
   emit(s, { t: "turn", p: s.turn });
   s.deadline = s.busy + (s.players[s.turn].away ? 4000 : TURN_MS);
 }
@@ -512,12 +479,11 @@ function start(s: State) {
 
 function plan(s: State, p: number): { first: number; cost: number } | null {
   const me = s.players[p];
-  const danger = s.players.some((_, k) => k !== p && flagsOf(s, k) >= needOf(s));
   const goal = (i: number): number => {
     const c = s.cells[i];
     if (flagsOf(s, p) >= needOf(s)) return i === THRONE ? 0 : -1;
     if (c?.r === "courtyard" && c.flag !== p) {
-      if (c.flag >= 0) return danger && flagsOf(s, c.flag) >= needOf(s) ? 0 : 4 - Math.min(2, me.sword * 2);
+      if (c.flag >= 0) return 6; // held by someone else: nothing to win here
       return me.key ? 0 : -1;
     }
     if (!me.key && c && (c.it.includes("key") || c.it.includes("chest"))) return 0;
@@ -537,7 +503,7 @@ function plan(s: State, p: number): { first: number; cost: number } | null {
     if (i !== me.pos) {
       const g = goal(i);
       if (g >= 0 && (!best || cost[i] + g < best.cost)) best = { first: first[i], cost: cost[i] + g };
-      if (i === THRONE || hostile(s, p, i)) continue;
+      if (i === THRONE) continue;
     }
     const c = s.cells[i];
     const go = (j: number) => {

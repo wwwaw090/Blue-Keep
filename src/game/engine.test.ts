@@ -221,3 +221,63 @@ describe("the turn clock", () => {
     expect(s.phase).toBe("over");
   });
 });
+
+describe("nobody fights over the keep", () => {
+  /** seat 0 on the edge of a built room, ready to take a step */
+  const walker = (to: number, from: number) => {
+    const s = started(2);
+    const me = s.players[0];
+    s.turn = 0;
+    s.phase = "move";
+    s.steps = 3;
+    me.pos = from;
+    s.players[1].pos = 62;
+    s.cells[from] = cell("hall", S | E | N | WEST);
+    s.cells[to] = cell("hall", S | E | N | WEST);
+    return { s, me };
+  };
+
+  it("lets two heroes share a room without losing an item", () => {
+    const from = 1;
+    const { s, me } = walker(from, 0);
+    const other = s.players[1];
+    other.pos = from;
+    other.gem = 3; other.key = 2; other.sword = 1;
+    me.gem = 2; me.key = 1; me.sword = 0;
+    const mine = [me.gem, me.key, me.sword], theirs = [other.gem, other.key, other.sword];
+
+    act(s, me.token, { t: "go", to: from });
+
+    expect(me.pos).toBe(from);
+    expect([me.gem, me.key, me.sword]).toEqual(mine);
+    expect([other.gem, other.key, other.sword]).toEqual(theirs);
+    expect(s.events.some((e) => (e as { t: string }).t === "duel")).toBe(false);
+  });
+
+  it("walks through a rival's tower but leaves the flag where it is", () => {
+    const tower = TOWERS[0], from = tower - W;
+    const { s, me } = walker(tower, from);
+    s.cells[tower] = { ...cell("courtyard", 0), flag: 1 };
+    me.key = 1;
+
+    expect(reach(s, 0, 2).dist.has(tower)).toBe(true);
+    act(s, me.token, { t: "go", to: tower });
+
+    expect(me.pos).toBe(tower);
+    expect(s.cells[tower]!.flag).toBe(1);
+    expect(me.key).toBe(1); // no key spent, and nothing taken from the holder
+  });
+
+  it("still claims a tower nobody holds", () => {
+    const tower = TOWERS[0], from = tower - W;
+    const { s, me } = walker(tower, from);
+    s.cells[tower] = cell("courtyard", 0);
+    me.key = 1;
+
+    act(s, me.token, { t: "go", to: tower });
+
+    expect(s.cells[tower]!.flag).toBe(0);
+    expect(me.key).toBe(0);
+    expect(s.steps).toBe(0); // a capture still ends the turn
+  });
+});

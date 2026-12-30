@@ -49,24 +49,6 @@ export function FxLayer({ fx, view }: { fx: Fx | null; view: View }) {
         </div>
       </div>
     );
-  if (fx.k === "duel") {
-    const side = (p: number, die: number, sword: boolean, left: boolean) => (
-      <div className={`flex flex-col items-center gap-3 ${left ? "from-left" : "from-right"} ${fx.stage === 2 && fx.win !== p ? "beaten" : ""} ${fx.stage === 2 && fx.win === p ? "victor" : ""}`}>
-        <Icon n={`hero-${hero(p)}`} className={`h-32 sm:h-48 ${left ? "" : "-scale-x-100"}`} />
-        <div className="flex h-16 items-center gap-1 sm:gap-2">
-          <Die n={die} rolling={fx.stage < 2} size="size-10 sm:size-14" />
-          {sword && <><Icon n="sword" className="h-8 sm:h-12" /><b className="text-2xl text-white sm:text-3xl">+2</b></>}
-        </div>
-      </div>
-    );
-    return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center gap-4 sm:gap-16" style={{ background: `linear-gradient(105deg,${HUE[hero(fx.a)]}f2 49.7%,#fff 49.7% 50.3%,${HUE[hero(fx.b)]}f2 50.3%)` }}>
-        {side(fx.a, fx.da, fx.sa, true)}
-        <Icon n="sword" className="h-16 rotate-12 sm:h-24" />
-        {side(fx.b, fx.db, fx.sb, false)}
-      </div>
-    );
-  }
   const idx = WHEEL.indexOf(fx.kind);
   const icon = ["gem", "quake", "key", "ghost", "chest", "swap", "boots", "storm"][idx];
   return (

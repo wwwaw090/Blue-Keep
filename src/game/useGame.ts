@@ -5,7 +5,6 @@ import { say, sfx } from "./audio";
 
 export type Fx =
   | { k: "dice"; p: number; dice: number[]; rolling: boolean }
-  | { k: "duel"; a: number; b: number; da: number; db: number; sa: boolean; sb: boolean; win: number; stage: number }
   | { k: "wheel"; kind: WheelKind; stage: number }
   | { k: "turn"; p: number }
   | { k: "ready"; p: number };
@@ -100,26 +99,9 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         float(e.id, cur.current!.players[e.p].pos, e.trap ? "trap" : "boots", e.n);
         await sleep(350);
         break;
-      case "duel": {
-        const { a, b, da, db, sa, sb, win } = e;
-        const base = { k: "duel" as const, a, b, da, db, sa, sb, win };
-        say("duel");
-        setFx({ ...base, stage: 0 });
-        await sleep(700);
-        sfx("dice");
-        setFx({ ...base, stage: 1 });
-        await sleep(900);
-        sfx("clash");
-        if (me === a || me === b) setTimeout(() => sfx(win === me ? "boots" : "lose"), 250);
-        setFx({ ...base, stage: 2 });
-        await sleep(1250);
-        setFx(null);
-        edit((v) => { if (sa) v.players[a].sword--; if (sb) v.players[b].sword--; });
-        break;
-      }
       case "flag":
         edit((v) => { const c = v.cells[e.i]; if (c) c.flag = e.p; });
-        sfx("capture"); say(e.steal ? "steal" : "tower");
+        sfx("capture"); say("tower");
         await sleep(1200);
         break;
       case "ready":

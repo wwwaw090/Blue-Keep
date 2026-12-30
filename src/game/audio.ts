@@ -2,7 +2,7 @@
 // Small Web Audio mixer: effects overlap, narration queues, music loops underneath.
 
 const SFX = "click step dice place cards gem key sword boots trap ghost portal clash tick quake capture lose turn wind emote win".split(" ");
-const SAY = "welcome yourturn choose tower steal throne crowned duel w-gems w-keys w-loot w-ghost w-quake w-swap w-boots w-storm".split(" ").map((s) => "say-" + s);
+const SAY = "welcome yourturn choose tower throne crowned w-gems w-keys w-loot w-ghost w-quake w-swap w-boots w-storm".split(" ").map((s) => "say-" + s);
 
 let ctx: AudioContext | null = null;
 let master: GainNode;
