@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ANY, DIRS, ROOMS, WHEEL, dirBetween, needOf, rotations, wingOf, type View } from "@/game/engine";
+import { DIRS, ROOMS, WHEEL, dirBetween, needOf, rotations, type View } from "@/game/engine";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -101,13 +101,9 @@ export function Draft({ view, mine, onPick }: { view: View; mine: boolean; onPic
   const entry = DIRS[side]?.bit ?? 0;
   const pl = view.players[view.turn];
   const [turns, setTurns] = useState([0, 0, 0]);
-  const wing = wingOf(view, dr.cell);
-  const where = wing === ANY ? "Shared ground" : wing === view.me ? "Your wing" : `Hero ${(view.players[wing]?.hero ?? 0) + 1}'s wing`;
   const edge = ["left-1/2 top-0 -translate-x-1/2 -translate-y-1/3", "right-0 top-1/2 translate-x-1/3 -translate-y-1/2", "bottom-0 left-1/2 -translate-x-1/2 translate-y-1/4", "left-0 top-1/2 -translate-x-1/3 -translate-y-1/2"][side];
   return (
-    <div className={`fixed inset-0 z-30 flex flex-col items-center justify-center gap-2 sm:gap-7 ${mine ? "bg-[#060c1ecc]" : "pointer-events-none"}`}>
-      <div className="panel tight px-3 py-1 text-sm font-bold text-[#ffd66e] sm:text-lg">{where}</div>
-      <div className="flex items-center justify-center gap-2 sm:gap-7">
+    <div className={`fixed inset-0 z-30 flex items-center justify-center gap-2 sm:gap-7 ${mine ? "bg-[#060c1ecc]" : "pointer-events-none"}`}>
       {dr.options.map((room, n) => {
         const def = ROOMS[room];
         const rots = rotations(room, entry);
@@ -134,7 +130,6 @@ export function Draft({ view, mine, onPick }: { view: View; mine: boolean; onPic
           </div>
         );
       })}
-      </div>
     </div>
   );
 }

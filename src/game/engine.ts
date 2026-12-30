@@ -5,10 +5,6 @@ export const H = 7;
 export const THRONE = 31; // centre
 export const TOWERS = [13, 49, 28, 34]; // top, bottom, left, right
 export const STARTS = [0, 62, 8, 54];
-/** the middle row and column: shared ground, and where every tower and the throne stand */
-export const CX = (W - 1) / 2;
-export const CY = (H - 1) / 2;
-export const ANY = -1;
 /** flags needed for the throne: 3, or 2 in a full or long-running game */
 export const needOf = (s: { players: unknown[]; round: number }) => (s.players.length > 3 || s.round > 12 ? 2 : 3);
 
@@ -61,7 +57,7 @@ const SPECIAL = new Set(["foyer", "courtyard", "crown-room"]);
 export const WHEEL = ["gems", "quake", "keys", "ghost", "loot", "swap", "boots", "storm"] as const;
 export type WheelKind = (typeof WHEEL)[number];
 
-export interface Cell { r: string; d: number; it: Loot[]; flag: number; owner?: number }
+export interface Cell { r: string; d: number; it: Loot[]; flag: number }
 export interface Player {
   hero: number;
   bot: boolean;
@@ -105,8 +101,6 @@ export interface State {
   dice: number[];
   cells: (Cell | null)[];
   ghost: number;
-  /** the square each seat entered the keep through, which fixes the wings */
-  entrances: number[];
   used: number[];
   fought: number[];
   draft: { cell: number; from: number; options: string[] } | null;
@@ -136,7 +130,7 @@ function emit(s: State, e: NewEv) {
 export function newGame(code: string): State {
   return {
     code, phase: "lobby", players: [], turn: 0, round: 1, steps: 0, bonus: 0, dice: [1, 1],
-    cells: [], ghost: THRONE, entrances: [], used: [], fought: [], draft: null, winner: -1,
+    cells: [], ghost: THRONE, used: [], fought: [], draft: null, winner: -1,
     events: [], seq: 0, busy: 0, deadline: 0,
   };
 }
@@ -153,66 +147,9 @@ export type BoardState = {
   cells: (Cell | null)[];
   players: { pos: number; key: number }[];
   round: number;
-  entrances: number[];
 };
 
 export const flagsOf = (s: Pick<BoardState, "cells">, p: number) => s.cells.filter((c) => c?.flag === p).length;
-
-/**
- * Whose wing a square stands in: the seat that entered the keep through that quarter, or
- * ANY for the shared cross. A quarter nobody entered is shared ground like the cross, so
- * a two-player table may build almost anywhere while a full one keeps four homes.
- */
-export function wingOf(s: Pick<BoardState, "entrances">, i: number) {
-  const x = i % W, y = Math.floor(i / W);
-  if (x === CX || y === CY) return ANY;
-  for (let p = 0; p < s.entrances.length; p++) {
-    const ex = s.entrances[p] % W, ey = Math.floor(s.entrances[p] / W);
-    if (x < CX === ex < CX && y < CY === ey < CY) return p;
-  }
-  return ANY;
-}
-
-/** a player builds in their own wing, and on the shared cross with everyone else */
-const inWing = (s: Pick<BoardState, "entrances">, p: number, i: number) => {
-  const w = wingOf(s, i);
-  return w === ANY || w === p;
-};
-
-/**
- * True when the hero has nothing to do from the room they are standing in: no open doorway
- * into a room they may enter, and no empty square beside them they may build on. A hero who
- * walks deep into a rival's wing lands here, so the rule below lets them dig out. Empty
- * doorways are counted on their own instead of by wing, since those are what the escape opens.
- */
-function stuck(s: BoardState, p: number) {
-  const pos = s.players[p].pos, c = s.cells[pos];
-  if (!c) return false;
-  let doorway = 0;
-  for (let k = 0; k < 4; k++) {
-    const j = step(pos, k);
-    if (j < 0) continue;
-    if (s.cells[j]) {
-      if (isOpen(s.cells, pos, k) && j !== THRONE && !hostile(s, p, j)) return false;
-    } else if (c.d & DIRS[k].bit) {
-      if (inWing(s, p, j)) return false;
-      doorway++;
-    }
-  }
-  return doorway > 0;
-}
-
-/**
- * A player builds in their own wing and on the shared cross. The one exception is a hero
- * boxed in with nowhere to go: they may always dig out through their own doorways, even
- * into another player's wing, so that no turn can ever end without a legal build.
- */
-export const mayBuild = (s: BoardState, p: number, i: number) => {
-  if (inWing(s, p, i)) return true;
-  if (s.cells[i] || !stuck(s, p)) return false;
-  const pos = s.players[p].pos, c = s.cells[pos];
-  return !!c && DIRS.some((_, k) => step(pos, k) === i && c.d & DIRS[k].bit);
-};
 
 function step(i: number, k: number) {
   const x = (i % W) + DIRS[k].dx, y = Math.floor(i / W) + DIRS[k].dy;
@@ -260,7 +197,7 @@ export function reach(s: BoardState, p: number, max: number) {
     for (let k = 0; k < 4; k++) {
       const j = step(i, k);
       if (j < 0) continue;
-      if (!s.cells[j]) { if (c.d & DIRS[k].bit && mayBuild(s, p, j)) next.push(j); }
+      if (!s.cells[j]) { if (c.d & DIRS[k].bit) next.push(j); }
       else if (isOpen(s.cells, i, k)) next.push(j);
     }
     if (c.r === "portal") s.cells.forEach((o, j) => { if (o?.r === "portal" && j !== i) next.push(j); });
@@ -470,14 +407,12 @@ function build(s: State, p: number, n: number, doors: number) {
   const dr = s.draft;
   const r = dr?.options[n];
   if (!dr || !r || ROOMS[r].cost > s.players[p].gem) return;
-  if (!mayBuild(s, p, dr.cell)) return;
   const entry = DIRS[dirBetween(dr.cell, dr.from)].bit;
   const rots = rotations(r, entry);
   const d = rots.includes(doors) ? doors : rots[0];
   if (ROOMS[r].cost) gain(s, p, "gem", -ROOMS[r].cost);
-  const cell: Cell = { r, d, it: [...(ROOMS[r].loot ?? [])], flag: -1, owner: p };
-  s.cells[dr.cell] = cell;
-  emit(s, { t: "place", i: dr.cell, cell });
+  s.cells[dr.cell] = { r, d, it: [...(ROOMS[r].loot ?? [])], flag: -1 };
+  emit(s, { t: "place", i: dr.cell, cell: { r, d, it: [...(ROOMS[r].loot ?? [])], flag: -1 } });
   s.draft = null;
   s.phase = "move";
   enter(s, p, dr.cell);
@@ -570,8 +505,6 @@ function start(s: State) {
   // small compensation for going later
   s.players.forEach((p, k) => { p.gem += k ? 1 : 0; p.sword += k ? 1 : 0; });
   Object.assign(s, { turn: 0, round: 1, bonus: 0, winner: -1, draft: null, ghost: THRONE });
-  // each seat's wing is the quarter it came in through
-  s.entrances = s.players.map((p) => p.pos);
   beginTurn(s);
 }
 
@@ -616,7 +549,7 @@ function plan(s: State, p: number): { first: number; cost: number } | null {
     for (let k = 0; k < 4; k++) {
       const j = step(i, k);
       if (j < 0) continue;
-      if (c && (s.cells[j] ? !isOpen(s.cells, i, k) : !(c.d & DIRS[k].bit) || !mayBuild(s, p, j))) continue;
+      if (c && (s.cells[j] ? !isOpen(s.cells, i, k) : !(c.d & DIRS[k].bit))) continue;
       go(j);
     }
     if (c?.r === "portal") s.cells.forEach((o, j) => { if (o?.r === "portal" && j !== i) go(j); });
@@ -738,7 +671,7 @@ export function act(s: State, token: string, a: Action) {
     return;
   }
   if (s.phase === "over") {
-    if (a.t === "again") { s.phase = "lobby"; s.cells = []; s.entrances = []; s.winner = -1; }
+    if (a.t === "again") { s.phase = "lobby"; s.cells = []; s.winner = -1; }
     return;
   }
   if (p !== s.turn) return;
