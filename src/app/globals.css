@@ -79,10 +79,19 @@ button:enabled:hover > .spot, button:enabled:hover > .spot-new { background: #ff
 @keyframes quake { 25% { transform: translate(7px,-5px); } 50% { transform: translate(-6px,6px); } 75% { transform: translate(5px,4px); } }
 @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 @keyframes drain { to { transform: scaleX(0); } }
+@keyframes guardian-bob { 50% { translate: 0 -3%; } }
+@keyframes guardian-mend { 50% { filter: drop-shadow(0 0 10px #7fe08a) brightness(1.08); } }
+@keyframes intent-in { from { opacity: 0; translate: 0 6px; } }
+
+/* the encounter: the guardian breathes, and its telegraph lands with a soft pop */
+.guardian-ready { animation: guardian-bob 2.6s ease-in-out infinite; }
+.guardian-mend { animation: guardian-mend 1.6s ease-in-out infinite; }
+.intent { animation: intent-in .28s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   .bob, .pulse, .pulse-btn, .float-logo, .quake, .quake-once, .confetti, .arrow,
-  .dice-btn, .tumble, .tumble-slow, .hop, .deal, .slide-by, .glow, .flag-in, .room-in, .pop { animation: none; }
+  .dice-btn, .tumble, .tumble-slow, .hop, .deal, .slide-by, .glow, .flag-in, .room-in, .pop,
+  .guardian-ready, .guardian-mend, .intent { animation: none; }
   .card { transition: none; }
   .card:enabled:hover, .card:enabled:focus-visible { transform: none; }
 }

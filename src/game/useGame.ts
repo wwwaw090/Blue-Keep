@@ -156,7 +156,7 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         sfx("quake"); say("tower");
         edit((v) => {
           v.phase = "fight";
-          v.fight = { tower: e.tower, by: e.by, from: v.players[e.by].pos, hp: e.hp, max: e.max, round: e.round, picks: v.players.map(() => null), deadline: v.now + 6000 };
+          v.fight = { tower: e.tower, by: e.by, from: v.players[e.by].pos, hp: e.hp, max: e.max, round: e.round, intent: e.intent, picks: v.players.map(() => null) };
         });
         await sleep(900);
         break;
@@ -182,7 +182,13 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         await sleep(320);
         break;
       case "round":
-        edit((v) => { if (v.fight) { v.fight.round = e.round; v.fight.picks = v.players.map(() => null); } });
+        edit((v) => { if (v.fight) { v.fight.round = e.round; v.fight.intent = e.intent; v.fight.picks = v.players.map(() => null); } });
+        break;
+      case "mend":
+        edit((v) => { if (v.fight) v.fight.hp = e.hp; });
+        sfx("gem", 0.5);
+        float(e.id, cur.current!.players[cur.current!.me]?.pos ?? 31, "gem", 2);
+        await sleep(260);
         break;
       case "slain":
         sfx("win", 0.7);

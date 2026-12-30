@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { DIRS, FIGHT_MS, GUARDIAN, ROOMS, WHEEL, dirBetween, needOf, rotations, type Move, type View } from "@/game/engine";
+import { DIRS, GUARDIAN, INTENTS, ROOMS, SPECIALS, WHEEL, dirBetween, needOf, rotations, type Intent, type Move, type View } from "@/game/engine";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -176,68 +176,83 @@ export function Victory({ view, onAgain, onHome }: { view: View; onAgain: () => 
 }
 
 /**
- * The guardian encounter. Every seat acts at the same time inside one window, so this panel
- * is driven by the authoritative deadline rather than by turn order: the bar drains on the
- * server's clock, and the round resolves when it runs out whether or not everyone chose.
+ * The guardian encounter. There is no clock: everyone plays a card and the round resolves
+ * as soon as the last one lands. The golem telegraphs its next move above its head, so the
+ * table can answer it with a guard, a ward or a feint.
  */
+const INTENT_ICON: Record<Intent, string> = { claw: "sword", slam: "quake", stomp: "gem" };
+const SPECIAL_ICON: Record<number, string> = { 0: "crown", 1: "sword", 2: "lock", 3: "ghost" };
+
+function Card({ icon, name, blurb, disabled, onClick }: { icon: string; name: string; blurb: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={`${name}: ${blurb}`}
+      className={`parchment card flex w-[26vw] max-w-40 flex-col items-center gap-1 p-2 ${disabled ? "brightness-75 saturate-50" : "cursor-pointer"}`}>
+      <Icon n={icon} className="h-9 sm:h-12" />
+      <b className="text-center text-sm leading-tight text-[#4a2c18] sm:text-lg">{name}</b>
+      <span className="text-center text-[10px] leading-tight text-[#4a2c18]/80 sm:text-xs">{blurb}</span>
+    </button>
+  );
+}
+
 export function Fight({ view, mine, onMove }: { view: View; mine: boolean; onMove: (m: Move) => void }) {
   const f = view.fight!;
-  const [left, setLeft] = useState(FIGHT_MS);
-  useEffect(() => {
-    // the view carries the server's clock, so skew it here instead of trusting the local one
-    const skew = view.now - Date.now();
-    const tick = () => setLeft(Math.max(0, f.deadline - (Date.now() + skew)));
-    tick();
-    const id = setInterval(tick, 60);
-    return () => clearInterval(id);
-  }, [f.deadline, view.now]);
-  const picked = mine && view.me >= 0 ? f.picks[view.me] : null;
+  const me = view.players[view.me];
+  const minePick = mine ? f.picks[view.me] : null;
+  const waiting = view.players.filter((_, i) => !f.picks[i]);
   const hp = Math.round((f.hp / f.max) * 100);
+  const intent = INTENTS[f.intent];
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/75">
-      <div className="panel flex w-[min(92vw,46rem)] flex-col gap-3 p-4" role="dialog" aria-label={`${GUARDIAN.name}, ${f.hp} of ${f.max} left`}>
-        <div className="flex items-baseline justify-between gap-3">
-          <b className="text-xl text-[#ffd66e] sm:text-2xl">{GUARDIAN.name}</b>
-          <span className="shrink-0 text-sm text-white/70 sm:text-base">Round {f.round} of {GUARDIAN.rounds}</span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Icon n="tower" className="h-20 shrink-0 sm:h-28" />
-          <div className="flex-1">
-            <div className="h-6 w-full border-2 border-black bg-black/60">
-              <div className="h-full bg-[#d8483f] transition-[width] duration-500" style={{ width: `${hp}%` }} />
-            </div>
-            <div className="land mt-1 text-lg text-white">{f.hp} / {f.max}</div>
+    <div className="fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/75 py-3">
+      <div className="panel flex w-[min(94vw,52rem)] flex-col gap-2 p-3 sm:gap-3 sm:p-4" role="dialog"
+        aria-label={`${GUARDIAN.name}, ${f.hp} of ${f.max} health, round ${f.round}`}>
+        {/* the guardian, with the move it is about to make floating over its head */}
+        <div className="relative flex justify-center pt-9">
+          <div className="intent absolute left-1/2 top-0 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 border-2 border-black bg-[#101a33] px-2 py-1">
+            <Icon n={INTENT_ICON[f.intent]} className="h-6" />
+            <b className="text-[#ffd66e]">{intent.name}</b>
+            <span className="hidden text-sm text-white/75 sm:inline">{intent.blurb}</span>
           </div>
+          <img src="/art/golem.png" alt={GUARDIAN.name} draggable={false} className={`px h-32 sm:h-44 ${f.intent === "stomp" ? "guardian-mend" : "guardian-ready"}`} />
         </div>
 
-        <div className="h-3 w-full border-2 border-black bg-black/60" aria-hidden="true">
-          <div className="h-full bg-[#ffd66e]" style={{ width: `${(left / FIGHT_MS) * 100}%` }} />
+        <div className="flex items-center gap-2">
+          <div className="h-5 flex-1 border-2 border-black bg-black/60">
+            <div className="h-full bg-[#d8483f] transition-[width] duration-300" style={{ width: `${hp}%` }} />
+          </div>
+          <span className="land shrink-0 text-lg text-white">{f.hp}/{f.max}</span>
+          <span className="shrink-0 text-sm text-white/70">Round {f.round}/{GUARDIAN.rounds}</span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button type="button" disabled={!mine || !!picked} onClick={() => onMove("strike")}
-            aria-label="Strike the guardian" className="btn gold flex items-center gap-2 px-4 py-2 text-lg font-bold">
-            <Icon n="sword" className="h-7" /> Strike
-          </button>
-          <button type="button" disabled={!mine || !!picked} onClick={() => onMove("guard")}
-            aria-label="Guard this round" className="btn blue flex items-center gap-2 px-4 py-2 text-lg font-bold">
-            <Icon n="lock" className="h-7" /> Guard
-          </button>
+        {/* who is at the table, and the card each of them has played */}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {view.players.map((p, i) => {
+            const pick = f.picks[i];
+            return (
+              <div key={i} className={`flex flex-col items-center gap-0.5 border-2 px-2 py-1 ${pick ? "border-[#ffd66e] bg-black/40" : "border-white/15 bg-black/20"}`}>
+                <Icon n={`face-${p.hero}`} className={`h-8 ${pick ? "" : "opacity-60"}`} />
+                <Icon n={pick === "guard" ? "door" : pick === "special" ? SPECIAL_ICON[p.hero] : pick === "strike" ? "sword" : "panel"}
+                  className={`h-4 ${pick ? "" : "opacity-15"}`} />
+                <span className={`text-[10px] leading-none ${i === view.me ? "text-[#ffd66e]" : "text-white/60"}`}>H{p.hero + 1}</span>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {view.players.map((p, i) => (
-            <div key={i} className={`flex items-center gap-1 ${f.picks[i] ? "" : "opacity-45"}`} title={f.picks[i] ?? "waiting"}>
-              <Icon n={`face-${p.hero}`} className="h-8" />
-              <Icon n={f.picks[i] === "guard" ? "lock" : "sword"} className={`h-5 ${f.picks[i] ? "" : "opacity-0"}`} />
-            </div>
-          ))}
-        </div>
-
-        <p className="text-center text-sm text-white/70">
-          A sword adds two damage and is spent when it lands. Anyone not guarding may lose an item.
-        </p>
+        {mine && !minePick ? (
+          <div className="flex items-start justify-center gap-2">
+            <Card icon="sword" name="Strike" blurb="2 damage · a sword makes it 4" disabled={false} onClick={() => onMove("strike")} />
+            <Card icon="door" name="Guard" blurb="Keeps you out of its reach" disabled={false} onClick={() => onMove("guard")} />
+            <Card icon={SPECIAL_ICON[me.hero]} name={SPECIALS[me.hero].name} blurb={SPECIALS[me.hero].blurb} disabled={false} onClick={() => onMove("special")} />
+          </div>
+        ) : (
+          <p className="text-center text-lg text-white/80">
+            {minePick
+              ? "Card played — waiting for the table"
+              : waiting.length
+                ? `Waiting for ${waiting.map((p) => `Hero ${p.hero + 1}`).join(", ")}`
+                : "Resolving…"}
+          </p>
+        )}
       </div>
     </div>
   );

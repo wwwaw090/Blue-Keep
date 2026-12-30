@@ -27,6 +27,7 @@ import {
   tick,
   type BoardState,
   type Cell,
+  type Intent,
   type State,
 } from "./engine";
 
@@ -278,7 +279,7 @@ describe("nobody fights over the keep", () => {
 
     act(s, me.token, { t: "go", to: tower });
 
-    expect(s.cells[tower]!.flag).toBe(s.players.indexOf(me));
+    expect(s.events.some((e) => e.t === "flag" && e.i === tower && e.p === s.players.indexOf(me))).toBe(true);
     expect(me.key).toBe(0);
     expect(s.steps).toBe(0); // a capture still ends the turn
   });
@@ -288,8 +289,8 @@ describe("the guardian of the top tower", () => {
   const tower = GUARDIAN.tower;
   const from = tower - W;
 
-  /** one human and one bot; the human starts in the room above the tower with a key */
-  const ready = () => {
+  /** one human (hero 0 by default) and one bot beside them; the human holds a key */
+  const ready = (hero = 0) => {
     const s = newGame("TEST");
     act(s, TOKENS[0], { t: "join" });
     act(s, TOKENS[0], { t: "bot", hero: 1 });
@@ -297,8 +298,10 @@ describe("the guardian of the top tower", () => {
     const seat = s.players.findIndex((p) => !p.bot);
     const me = s.players[seat];
     const bot = s.players.find((p) => p.bot)!;
-    bot.sword = 0; // plain strikes, so the damage numbers are predictable
+    me.hero = hero;
+    bot.hero = hero === 0 ? 1 : 0; // two distinct characters at the table
     me.sword = 0;
+    bot.sword = 0;
     s.turn = seat;
     s.phase = "move";
     s.steps = 3;
@@ -308,65 +311,83 @@ describe("the guardian of the top tower", () => {
     return { s, me, bot, seat };
   };
 
+  /** summon the golem and give it a known, harmless intent */
+  const summoned = (hero = 0, intent: Intent = "claw") => {
+    const r = ready(hero);
+    act(r.s, r.me.token, { t: "go", to: tower });
+    r.s.fight!.intent = intent;
+    return r;
+  };
+
+  /** the bot plays its card, which is what closes the round */
+  const settleRound = (s: State) => tick(s, s.busy + 5000);
+
   it("summons the guardian instead of handing over the flag", () => {
     const { s, me } = ready();
     act(s, me.token, { t: "go", to: tower });
     expect(s.phase).toBe("fight");
     expect(s.fight?.tower).toBe(tower);
     expect(s.fight?.hp).toBe(guardianHp(2));
+    expect(["claw", "slam", "stomp"]).toContain(s.fight!.intent); // it telegraphs a move
     expect(s.cells[tower]!.flag).toBe(-1);
     expect(me.key).toBe(1); // the key is only spent if the table wins
   });
 
-  it("resolves a round on the clock, picking up the bot on the way", () => {
-    const { s, me } = ready();
-    act(s, me.token, { t: "go", to: tower });
+  it("waits for every card, then resolves the round", () => {
+    const { s, me } = summoned();
     act(s, me.token, { t: "fight", move: "strike" });
-    tick(s, s.fight!.deadline + 1);
+    expect(s.phase).toBe("fight"); // the bot has not played yet, so nothing happens
+    expect(s.fight!.round).toBe(1);
+    settleRound(s);
     expect(s.fight!.hp).toBe(guardianHp(2) - 4); // two heroes striking, two damage each
     expect(s.fight!.round).toBe(2);
-    expect(s.fight!.picks.every((m) => m === null)).toBe(true); // a fresh round
+    expect(s.fight!.picks.every((m) => m === null)).toBe(true); // a fresh hand
+    expect(s.fight!.intent).toBeDefined();
   });
 
   it("spends a sword for two extra damage", () => {
-    const { s, me } = ready();
+    const { s, me } = summoned();
     me.sword = 1;
-    act(s, me.token, { t: "go", to: tower });
     act(s, me.token, { t: "fight", move: "strike" });
-    tick(s, s.fight!.deadline + 1);
+    settleRound(s);
     expect(s.fight!.hp).toBe(guardianHp(2) - 6); // 4 with the sword, 2 from the bot
     expect(me.sword).toBe(0);
   });
 
   it("leaves a guarding hero alone and claws the one who struck", () => {
-    const { s, me, bot } = ready();
-    act(s, me.token, { t: "go", to: tower });
+    const { s, me, bot } = summoned(0, "claw");
     const mine = me.gem + me.key;
     const theirs = bot.gem + bot.key + bot.sword;
     act(s, me.token, { t: "fight", move: "guard" });
-    tick(s, s.fight!.deadline + 1);
+    settleRound(s);
     expect(me.gem + me.key).toBe(mine); // guarded, so nothing lost
-    expect(bot.gem + bot.key + bot.sword).toBe(theirs - 1); // the bot struck, and paid
+    expect(bot.gem + bot.key + bot.sword).toBe(theirs - 1); // it struck, and paid
+  });
+
+  it("repairs itself when it stomps", () => {
+    const { s, me } = summoned(0, "stomp");
+    act(s, me.token, { t: "fight", move: "strike" });
+    settleRound(s);
+    expect(s.fight!.hp).toBe(guardianHp(2) - 4 + 2);
   });
 
   it("claims the tower for the hero who summoned it", () => {
-    const { s, me, seat } = ready();
-    act(s, me.token, { t: "go", to: tower });
-    s.fight!.hp = 2; // one clean hit from the end
+    const { s, me, seat } = summoned();
+    s.fight!.hp = 2;
     act(s, me.token, { t: "fight", move: "strike" });
-    tick(s, s.fight!.deadline + 1);
+    settleRound(s);
     expect(s.fight).toBeNull();
-    expect(s.cells[tower]!.flag).toBe(seat);
+    // a storm on the wheel can clear a tower straight after, so check the claim itself
+    expect(s.events.some((e) => e.t === "flag" && e.i === tower && e.p === seat)).toBe(true);
     expect(me.key).toBe(0);
   });
 
   it("drives you back out if the table cannot finish it", () => {
-    const { s, me } = ready();
-    act(s, me.token, { t: "go", to: tower });
-    s.fight!.hp = 999; // unkillable, so the round limit is what ends the fight
-    for (let k = 0; k < GUARDIAN.rounds + 1 && s.fight; k++) {
+    const { s, me } = summoned();
+    s.fight!.hp = 999;
+    for (let k = 0; k < GUARDIAN.rounds + 2 && s.fight; k++) {
       act(s, me.token, { t: "fight", move: "guard" });
-      tick(s, s.fight!.deadline + 1);
+      settleRound(s);
     }
     expect(s.fight).toBeNull();
     expect(me.pos).toBe(from);
@@ -374,10 +395,38 @@ describe("the guardian of the top tower", () => {
   });
 
   it("takes one choice per hero per round", () => {
-    const { s, me, seat } = ready();
-    act(s, me.token, { t: "go", to: tower });
+    const { s, me, seat } = summoned();
     act(s, me.token, { t: "fight", move: "guard" });
     act(s, me.token, { t: "fight", move: "strike" });
     expect(s.fight!.picks[seat]).toBe("guard");
+  });
+
+  it("gives each character its own third card", () => {
+    // Rally: every strike hits one harder
+    const rally = summoned(0);
+    act(rally.s, rally.me.token, { t: "fight", move: "special" });
+    settleRound(rally.s);
+    expect(rally.s.fight!.hp).toBe(guardianHp(2) - 3); // the rally does no damage itself: the bot's strike hits for 3
+
+    // Cleave: three damage, no sword spent
+    const cleave = summoned(1);
+    cleave.me.sword = 1;
+    act(cleave.s, cleave.me.token, { t: "fight", move: "special" });
+    settleRound(cleave.s);
+    expect(cleave.s.fight!.hp).toBe(guardianHp(2) - 5);
+    expect(cleave.me.sword).toBe(1);
+
+    // Ward: nobody loses an item even though nobody guarded
+    const ward = summoned(2, "slam");
+    const pocket = ward.me.gem + ward.me.key;
+    act(ward.s, ward.me.token, { t: "fight", move: "special" });
+    settleRound(ward.s);
+    expect(ward.me.gem + ward.me.key).toBe(pocket);
+
+    // Feint: the telegraph fizzles, so a stomp cannot heal
+    const feint = summoned(3, "stomp");
+    act(feint.s, feint.me.token, { t: "fight", move: "special" });
+    settleRound(feint.s);
+    expect(feint.s.fight!.hp).toBe(guardianHp(2) - 2); // the feint does no damage, and blocks the mend
   });
 });
