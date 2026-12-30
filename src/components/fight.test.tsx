@@ -36,6 +36,10 @@ describe("the encounter panel", () => {
     expect(page).toContain("Guard");
     expect(page).toContain(SPECIALS[me.players[me.me].hero].name);
     expect(page).not.toContain("Waiting for");
+    // the side-on staging: the stage, the party on the left, the golem turned to face it
+    expect(page).toContain("fight-stage");
+    expect(page).toContain("fight-hand");
+    expect(page).toContain("-scale-x-100");
   });
 
   it("shows only the table to a spectator", () => {
