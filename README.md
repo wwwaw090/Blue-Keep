@@ -16,7 +16,8 @@ A pixel board game for 2 to 4 players (humans or bots). Build the manor, take th
 | **Blueprints** | Stepping onto an unbuilt square drafts three rooms. Pick one, rotate it with ⟳, pay its gems, and it is built under you. |
 | **Loot** | Rooms carry gems, keys, swords and chests. Chests give two random items. Room effects (boots, traps, dice, portals, ghosts) trigger once per room. |
 | **Towers** | Four towers hold the flags. A key captures an empty tower, and a capture ends your turn. A tower someone already holds stays theirs: heroes never duel, and you can walk straight through. |
-| **Heroes** | Nothing is fought between players. They share squares freely and nobody takes anything from anyone; the only thief left is the ghost. Swords are collected but do nothing yet — they become the co-op combat resource. |
+| **Guardian** | The Stone Golem holds the top tower: a key summons it instead of claiming it. Everyone plays at once — pick Strike or Guard inside a six-second window, and the round resolves on the clock whether or not you chose. A strike does 2 damage, a sword does 4 and is spent. Anyone not guarding may lose an item. Kill it within six rounds and the hero who summoned it takes the tower; fail and you are driven back out. |
+| **Heroes** | Nothing is fought between players. They share squares freely and nobody takes anything from anyone; the only thief left is the ghost. Swords are the encounters damage resource: a strike spends one for +2. |
 | **Flags** | Three flags open the throne — two in a four-player game, or once a game reaches round 13. Then walk onto the throne to win. |
 | **Event wheel** | Spins at the end of every full round: gems, keys, boots, loot, ghost, quake, swap, storm. |
 | **Turn clock** | 60 seconds. Miss it and a bot plays your seat until you act again. |

@@ -152,6 +152,48 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         sfx("win", 0.8); setTimeout(() => say("crowned"), 900);
         await sleep(700);
         break;
+      case "guardian":
+        sfx("quake"); say("tower");
+        edit((v) => {
+          v.phase = "fight";
+          v.fight = { tower: e.tower, by: e.by, from: v.players[e.by].pos, hp: e.hp, max: e.max, round: e.round, picks: v.players.map(() => null), deadline: v.now + 6000 };
+        });
+        await sleep(900);
+        break;
+      case "pick":
+        edit((v) => { if (v.fight) v.fight.picks[e.p] = e.move; });
+        if (e.p !== me && e.move === "strike") sfx("sword", 0.25);
+        break;
+      case "hit":
+        sfx("sword", 0.5);
+        float(e.id, cur.current!.players[e.p].pos, "sword", -e.dmg);
+        await sleep(220);
+        break;
+      case "wound":
+        edit((v) => { if (v.fight) v.fight.hp = e.hp; });
+        sfx("trap", 0.4);
+        setShake(true);
+        setTimeout(() => setShake(false), 320);
+        await sleep(360);
+        break;
+      case "claw":
+        sfx("lose");
+        float(e.id, cur.current!.players[e.p].pos, "ghost", -1);
+        await sleep(320);
+        break;
+      case "round":
+        edit((v) => { if (v.fight) { v.fight.round = e.round; v.fight.picks = v.players.map(() => null); } });
+        break;
+      case "slain":
+        sfx("win", 0.7);
+        edit((v) => { v.fight = null; v.phase = "move"; });
+        await sleep(900);
+        break;
+      case "repel":
+        sfx("lose");
+        edit((v) => { v.fight = null; v.phase = "move"; });
+        await sleep(700);
+        break;
       case "emote":
         sfx("emote");
         setBubbles((b) => ({ ...b, [e.p]: e.e }));

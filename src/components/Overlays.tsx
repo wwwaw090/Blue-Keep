@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { DIRS, ROOMS, WHEEL, dirBetween, needOf, rotations, type View } from "@/game/engine";
+import { DIRS, FIGHT_MS, GUARDIAN, ROOMS, WHEEL, dirBetween, needOf, rotations, type Move, type View } from "@/game/engine";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -170,6 +170,74 @@ export function Victory({ view, onAgain, onHome }: { view: View; onAgain: () => 
           {view.me >= 0 && <button type="button" onClick={onAgain} className="btn gold text-2xl">Again</button>}
           <button type="button" onClick={onHome} className="btn blue text-2xl">Home</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The guardian encounter. Every seat acts at the same time inside one window, so this panel
+ * is driven by the authoritative deadline rather than by turn order: the bar drains on the
+ * server's clock, and the round resolves when it runs out whether or not everyone chose.
+ */
+export function Fight({ view, mine, onMove }: { view: View; mine: boolean; onMove: (m: Move) => void }) {
+  const f = view.fight!;
+  const [left, setLeft] = useState(FIGHT_MS);
+  useEffect(() => {
+    // the view carries the server's clock, so skew it here instead of trusting the local one
+    const skew = view.now - Date.now();
+    const tick = () => setLeft(Math.max(0, f.deadline - (Date.now() + skew)));
+    tick();
+    const id = setInterval(tick, 60);
+    return () => clearInterval(id);
+  }, [f.deadline, view.now]);
+  const picked = mine && view.me >= 0 ? f.picks[view.me] : null;
+  const hp = Math.round((f.hp / f.max) * 100);
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/75">
+      <div className="panel flex w-[min(92vw,46rem)] flex-col gap-3 p-4" role="dialog" aria-label={`${GUARDIAN.name}, ${f.hp} of ${f.max} left`}>
+        <div className="flex items-baseline justify-between gap-3">
+          <b className="text-xl text-[#ffd66e] sm:text-2xl">{GUARDIAN.name}</b>
+          <span className="shrink-0 text-sm text-white/70 sm:text-base">Round {f.round} of {GUARDIAN.rounds}</span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Icon n="tower" className="h-20 shrink-0 sm:h-28" />
+          <div className="flex-1">
+            <div className="h-6 w-full border-2 border-black bg-black/60">
+              <div className="h-full bg-[#d8483f] transition-[width] duration-500" style={{ width: `${hp}%` }} />
+            </div>
+            <div className="land mt-1 text-lg text-white">{f.hp} / {f.max}</div>
+          </div>
+        </div>
+
+        <div className="h-3 w-full border-2 border-black bg-black/60" aria-hidden="true">
+          <div className="h-full bg-[#ffd66e]" style={{ width: `${(left / FIGHT_MS) * 100}%` }} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button type="button" disabled={!mine || !!picked} onClick={() => onMove("strike")}
+            aria-label="Strike the guardian" className="btn gold flex items-center gap-2 px-4 py-2 text-lg font-bold">
+            <Icon n="sword" className="h-7" /> Strike
+          </button>
+          <button type="button" disabled={!mine || !!picked} onClick={() => onMove("guard")}
+            aria-label="Guard this round" className="btn blue flex items-center gap-2 px-4 py-2 text-lg font-bold">
+            <Icon n="lock" className="h-7" /> Guard
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {view.players.map((p, i) => (
+            <div key={i} className={`flex items-center gap-1 ${f.picks[i] ? "" : "opacity-45"}`} title={f.picks[i] ?? "waiting"}>
+              <Icon n={`face-${p.hero}`} className="h-8" />
+              <Icon n={f.picks[i] === "guard" ? "lock" : "sword"} className={`h-5 ${f.picks[i] ? "" : "opacity-0"}`} />
+            </div>
+          ))}
+        </div>
+
+        <p className="text-center text-sm text-white/70">
+          A sword adds two damage and is spent when it lands. Anyone not guarding may lose an item.
+        </p>
       </div>
     </div>
   );

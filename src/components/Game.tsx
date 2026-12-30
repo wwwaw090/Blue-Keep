@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { flagsOf, needOf, type Action, type View } from "@/game/engine";
+import { GUARDIAN, flagsOf, needOf, type Action, type View } from "@/game/engine";
 import { setMuted, sfx, say, unlock } from "@/game/audio";
 import { getToken, useGame } from "@/game/useGame";
 import { Board, HUE } from "./Board";
-import { Draft, FxLayer, Help, Icon, Victory } from "./Overlays";
+import { Draft, Fight, FxLayer, Help, Icon, Victory } from "./Overlays";
 
 async function api(path: string, body: object): Promise<View | null> {
   try {
@@ -206,7 +206,7 @@ function Table({ first, home }: { first: View; home: () => void }) {
             </div>
           )}
           <button type="button" aria-label="End turn" disabled={!(mine && view.phase === "move")} onClick={() => { sfx("click"); void send({ t: "end" }); }} className="btn gold"><Icon n="next" className="h-7" /></button>
-          {!cur.bot && view.phase !== "over" && (
+          {!cur.bot && view.phase !== "over" && view.phase !== "fight" && (
             <div className="hidden h-3 w-32 border-2 border-black bg-black/60 landscape:block">
               <div key={view.deadline} className="h-full origin-left" style={{ background: HUE[cur.hero], animation: `drain ${Math.max(1, view.deadline - view.now)}ms linear forwards` }} />
             </div>
@@ -224,11 +224,16 @@ function Table({ first, home }: { first: View; home: () => void }) {
         )}
       </aside>
 
+      {view.phase === "fight" && view.fight && (
+        <Fight view={view} mine={mine} onMove={(move) => { sfx("click"); void send({ t: "fight", move }); }} />
+      )}
       {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
       <p className="sr-only" role="status">
         {view.phase === "over"
           ? `Hero ${(view.players[view.winner]?.hero ?? 0) + 1} wins in round ${view.round}`
-          : `Round ${view.round}. Hero ${cur.hero + 1}'s turn.`}
+          : view.phase === "fight" && view.fight
+            ? `${GUARDIAN.name}: ${view.fight.hp} of ${view.fight.max} left, round ${view.fight.round} of ${GUARDIAN.rounds}.`
+            : `Round ${view.round}. Hero ${cur.hero + 1}'s turn.`}
       </p>
       <FxLayer fx={fx} view={view} />
       {view.phase === "over" && !playing && <Victory view={view} onAgain={() => void send({ t: "again" })} onHome={home} />}

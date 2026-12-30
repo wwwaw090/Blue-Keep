@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   DIRS,
   E,
+  GUARDIAN,
+  guardianHp,
   H,
   N,
   ROOMS,
@@ -269,15 +271,113 @@ describe("nobody fights over the keep", () => {
   });
 
   it("still claims a tower nobody holds", () => {
-    const tower = TOWERS[0], from = tower - W;
+    const tower = TOWERS[1], from = tower - W;
     const { s, me } = walker(tower, from);
     s.cells[tower] = cell("courtyard", 0);
     me.key = 1;
 
     act(s, me.token, { t: "go", to: tower });
 
-    expect(s.cells[tower]!.flag).toBe(0);
+    expect(s.cells[tower]!.flag).toBe(s.players.indexOf(me));
     expect(me.key).toBe(0);
     expect(s.steps).toBe(0); // a capture still ends the turn
+  });
+});
+
+describe("the guardian of the top tower", () => {
+  const tower = GUARDIAN.tower;
+  const from = tower - W;
+
+  /** one human and one bot; the human starts in the room above the tower with a key */
+  const ready = () => {
+    const s = newGame("TEST");
+    act(s, TOKENS[0], { t: "join" });
+    act(s, TOKENS[0], { t: "bot", hero: 1 });
+    act(s, TOKENS[0], { t: "start" });
+    const seat = s.players.findIndex((p) => !p.bot);
+    const me = s.players[seat];
+    const bot = s.players.find((p) => p.bot)!;
+    bot.sword = 0; // plain strikes, so the damage numbers are predictable
+    me.sword = 0;
+    s.turn = seat;
+    s.phase = "move";
+    s.steps = 3;
+    me.pos = from;
+    me.key = 1;
+    s.cells[from] = cell("hall", N | E | S | WEST);
+    return { s, me, bot, seat };
+  };
+
+  it("summons the guardian instead of handing over the flag", () => {
+    const { s, me } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    expect(s.phase).toBe("fight");
+    expect(s.fight?.tower).toBe(tower);
+    expect(s.fight?.hp).toBe(guardianHp(2));
+    expect(s.cells[tower]!.flag).toBe(-1);
+    expect(me.key).toBe(1); // the key is only spent if the table wins
+  });
+
+  it("resolves a round on the clock, picking up the bot on the way", () => {
+    const { s, me } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    act(s, me.token, { t: "fight", move: "strike" });
+    tick(s, s.fight!.deadline + 1);
+    expect(s.fight!.hp).toBe(guardianHp(2) - 4); // two heroes striking, two damage each
+    expect(s.fight!.round).toBe(2);
+    expect(s.fight!.picks.every((m) => m === null)).toBe(true); // a fresh round
+  });
+
+  it("spends a sword for two extra damage", () => {
+    const { s, me } = ready();
+    me.sword = 1;
+    act(s, me.token, { t: "go", to: tower });
+    act(s, me.token, { t: "fight", move: "strike" });
+    tick(s, s.fight!.deadline + 1);
+    expect(s.fight!.hp).toBe(guardianHp(2) - 6); // 4 with the sword, 2 from the bot
+    expect(me.sword).toBe(0);
+  });
+
+  it("leaves a guarding hero alone and claws the one who struck", () => {
+    const { s, me, bot } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    const mine = me.gem + me.key;
+    const theirs = bot.gem + bot.key + bot.sword;
+    act(s, me.token, { t: "fight", move: "guard" });
+    tick(s, s.fight!.deadline + 1);
+    expect(me.gem + me.key).toBe(mine); // guarded, so nothing lost
+    expect(bot.gem + bot.key + bot.sword).toBe(theirs - 1); // the bot struck, and paid
+  });
+
+  it("claims the tower for the hero who summoned it", () => {
+    const { s, me, seat } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    s.fight!.hp = 2; // one clean hit from the end
+    act(s, me.token, { t: "fight", move: "strike" });
+    tick(s, s.fight!.deadline + 1);
+    expect(s.fight).toBeNull();
+    expect(s.cells[tower]!.flag).toBe(seat);
+    expect(me.key).toBe(0);
+  });
+
+  it("drives you back out if the table cannot finish it", () => {
+    const { s, me } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    s.fight!.hp = 999; // unkillable, so the round limit is what ends the fight
+    for (let k = 0; k < GUARDIAN.rounds + 1 && s.fight; k++) {
+      act(s, me.token, { t: "fight", move: "guard" });
+      tick(s, s.fight!.deadline + 1);
+    }
+    expect(s.fight).toBeNull();
+    expect(me.pos).toBe(from);
+    expect(s.cells[tower]!.flag).toBe(-1);
+  });
+
+  it("takes one choice per hero per round", () => {
+    const { s, me, seat } = ready();
+    act(s, me.token, { t: "go", to: tower });
+    act(s, me.token, { t: "fight", move: "guard" });
+    act(s, me.token, { t: "fight", move: "strike" });
+    expect(s.fight!.picks[seat]).toBe("guard");
   });
 });

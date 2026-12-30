@@ -5,6 +5,21 @@ export const H = 7;
 export const THRONE = 31; // centre
 export const TOWERS = [13, 49, 28, 34]; // top, bottom, left, right
 export const STARTS = [0, 62, 8, 54];
+/**
+ * The first guardian of the keep. Its tower cannot be claimed by walking in any more: the
+ * whole table fights it together, in real time, and the hero who summoned it gets the flag.
+ */
+export const GUARDIAN = { name: "Stone Golem", tower: TOWERS[0], per: 6, rounds: 6 };
+/**
+ * The golem's health grows with the table, so a full party of swords cannot end it in one
+ * round and a pair cannot finish it without using theirs.
+ */
+export const guardianHp = (players: number) => GUARDIAN.per * Math.max(2, players);
+/** how long a real-time round of the encounter stays open, in milliseconds */
+export const FIGHT_MS = 6000;
+/** how long after the last animation a seat left to a bot starts choosing */
+const PICK_MS = 400;
+
 /** flags needed for the throne: 3, or 2 in a full or long-running game */
 export const needOf = (s: { players: unknown[]; round: number }) => (s.players.length > 3 || s.round > 12 ? 2 : 3);
 
@@ -77,6 +92,14 @@ export type Ev = { id: number } & (
   | { t: "item"; p: number; k: Item; n: number; at: number }
   | { t: "steps"; p: number; n: number; trap?: boolean }
   | { t: "flag"; i: number; p: number }
+  | { t: "guardian"; tower: number; by: number; hp: number; max: number; round: number }
+  | { t: "pick"; p: number; move: Move; sword: boolean }
+  | { t: "hit"; p: number; dmg: number; sword: boolean }
+  | { t: "wound"; hp: number; max: number; dmg: number }
+  | { t: "claw"; p: number }
+  | { t: "round"; tower: number; round: number }
+  | { t: "slain"; tower: number; by: number }
+  | { t: "repel"; tower: number; p: number }
   | { t: "ghost"; to: number; p: number }
   | { t: "wheel"; k: WheelKind }
   | { t: "loot"; i: number; it: Loot[] }
@@ -89,9 +112,28 @@ export type Ev = { id: number } & (
 );
 type NewEv = Ev extends infer X ? (X extends Ev ? Omit<X, "id"> : never) : never;
 
+/** what a hero does in one round of the encounter */
+export type Move = "strike" | "guard";
+
+export interface Fight {
+  /** the tower the guardian holds */
+  tower: number;
+  /** the seat that summoned it, which claims the tower if the table wins */
+  by: number;
+  /** where that hero stood before stepping in, so a retreat has somewhere to go */
+  from: number;
+  hp: number;
+  max: number;
+  round: number;
+  /** one choice per seat, filled in as people act; null means they have not chosen */
+  picks: (Move | null)[];
+  /** server clock: the round resolves when this passes, whatever has been chosen */
+  deadline: number;
+}
+
 export interface State {
   code: string;
-  phase: "lobby" | "roll" | "move" | "draft" | "over";
+  phase: "lobby" | "roll" | "move" | "draft" | "fight" | "over";
   players: Player[];
   turn: number;
   round: number;
@@ -102,6 +144,8 @@ export interface State {
   ghost: number;
   used: number[];
   draft: { cell: number; from: number; options: string[] } | null;
+  /** the encounter in progress, or null */
+  fight: Fight | null;
   winner: number;
   events: Ev[];
   seq: number;
@@ -112,6 +156,7 @@ export interface State {
 const DUR: Record<string, number> = {
   roll: 1500, move: 300, place: 500, flag: 1300, wheel: 4300, ghost: 900,
   steps: 350, item: 200, collapse: 700, storm: 700, swap: 600, loot: 200, turn: 500, win: 1000,
+  guardian: 1400, pick: 120, hit: 260, wound: 500, claw: 420, round: 500, slain: 1600, repel: 1200,
 };
 const TURN_MS = 60_000;
 
@@ -128,7 +173,7 @@ function emit(s: State, e: NewEv) {
 export function newGame(code: string): State {
   return {
     code, phase: "lobby", players: [], turn: 0, round: 1, steps: 0, bonus: 0, dice: [1, 1],
-    cells: [], ghost: THRONE, used: [], draft: null, winner: -1,
+    cells: [], ghost: THRONE, used: [], draft: null, fight: null, winner: -1,
     events: [], seq: 0, busy: 0, deadline: 0,
   };
 }
@@ -300,6 +345,101 @@ function haunt(s: State, p: number, stays: boolean) {
   if (s.ghost !== s.players[p].pos) emit(s, { t: "ghost", to: s.ghost, p: -1 });
 }
 
+// ---- the guardian encounter
+// One guardian holds one tower. Walking in with a key summons it instead of claiming the
+// tower, and then everyone plays at once: every seat picks strike or guard inside a fixed
+// window, the round resolves on the clock rather than in turn order, and a seat that never
+// picks simply did not act. Swords are the damage resource; a sword spent adds two.
+
+function summon(s: State, tower: number, by: number, from: number) {
+  const hp = guardianHp(s.players.length);
+  s.phase = "fight";
+  s.fight = { tower, by, from, hp, max: hp, round: 1, picks: s.players.map(() => null), deadline: 0 };
+  emit(s, { t: "guardian", tower, by, hp, max: hp, round: 1 });
+  s.fight.deadline = Math.max(s.busy, Date.now()) + FIGHT_MS;
+}
+
+/** a seat's choice for this round; one per round, and only while the fight is on */
+function choose(s: State, p: number, move: Move) {
+  const f = s.fight;
+  if (!f || f.picks[p]) return;
+  f.picks[p] = move;
+  emit(s, { t: "pick", p, move, sword: move === "strike" && s.players[p].sword > 0 });
+}
+
+/** a seat the bots play: a bot, or a human who has walked away from the table */
+const auto = (pl: Player) => pl.bot || pl.away;
+
+function fightTick(s: State, now: number): boolean {
+  const f = s.fight!;
+  let changed = false;
+  if (now >= s.busy + PICK_MS) {
+    s.players.forEach((pl, p) => {
+      if (!f.picks[p] && auto(pl)) { choose(s, p, "strike"); changed = true; }
+    });
+  }
+  if (now >= f.deadline) { resolveFight(s); return true; }
+  return changed;
+}
+
+function resolveFight(s: State) {
+  const f = s.fight!;
+  let dmg = 0;
+  f.picks.forEach((move, p) => {
+    if (move !== "strike") return;
+    const sword = s.players[p].sword > 0;
+    if (sword) gain(s, p, "sword", -1);
+    const hit = 2 + (sword ? 2 : 0);
+    dmg += hit;
+    emit(s, { t: "hit", p, dmg: hit, sword });
+  });
+  f.hp = Math.max(0, f.hp - dmg);
+  emit(s, { t: "wound", hp: f.hp, max: f.max, dmg });
+
+  if (f.hp === 0) {
+    // the table wins: the hero who summoned it claims the tower outright
+    const c = s.cells[f.tower]!;
+    const pl = s.players[f.by];
+    if (pl.key > 0) gain(s, f.by, "key", -1);
+    c.flag = f.by;
+    s.fight = null;
+    s.phase = "move";
+    s.steps = 0; // a capture is the climax of a turn
+    emit(s, { t: "slain", tower: f.tower, by: f.by });
+    emit(s, { t: "flag", i: f.tower, p: f.by });
+    if (flagsOf(s, f.by) === needOf(s)) emit(s, { t: "ready", p: f.by });
+    settle(s);
+    return;
+  }
+
+  // it swings back at one hero who was not guarding
+  const open = s.players.map((_, p) => p).filter((p) => f.picks[p] !== "guard");
+  if (open.length) {
+    const p = pick(open);
+    emit(s, { t: "claw", p });
+    takeOne(s, p, -1);
+  }
+
+  if (f.round >= GUARDIAN.rounds) {
+    // the table could not finish it: everyone is driven back out of the tower
+    const pl = s.players[f.by];
+    f.hp = f.max;
+    s.fight = null;
+    s.phase = "move";
+    s.steps = 0;
+    pl.pos = f.from;
+    emit(s, { t: "repel", tower: f.tower, p: f.by });
+    emit(s, { t: "move", p: f.by, to: pl.pos, warp: false });
+    settle(s);
+    return;
+  }
+
+  f.round++;
+  f.picks = s.players.map(() => null);
+  emit(s, { t: "round", tower: f.tower, round: f.round });
+  f.deadline = Math.max(s.busy, Date.now()) + FIGHT_MS;
+}
+
 /** returns false when the walk is interrupted */
 function enter(s: State, p: number, i: number): boolean {
   const pl = s.players[p], from = pl.pos, c = s.cells[i]!;
@@ -316,6 +456,10 @@ function enter(s: State, p: number, i: number): boolean {
   if (c.r === "courtyard") {
     // a key claims an empty tower; a tower someone already holds stays theirs, because
     // nobody fights over the keep any more
+    if (c.flag === -1 && pl.key > 0 && i === GUARDIAN.tower) {
+      summon(s, i, p, from);
+      return false;
+    }
     if (c.flag === -1 && pl.key > 0) {
       gain(s, p, "key", -1);
       c.flag = p;
@@ -572,10 +716,16 @@ function roll(s: State) {
  */
 export const NEVER = 253402300799000; // 9999-12-31T23:59:59Z, a legal timestamptz
 
-type Schedulable = Pick<State, "phase" | "busy" | "deadline" | "turn"> & { players: { bot: boolean }[] };
+type Schedulable = Pick<State, "phase" | "busy" | "deadline" | "turn" | "fight"> & { players: { bot: boolean; away?: boolean }[] };
 
 export function dueAt(s: Schedulable): number {
   if (s.phase === "lobby" || s.phase === "over") return NEVER;
+  if (s.phase === "fight" && s.fight) {
+    // the encounter runs on its own clock: bots pick as soon as the last animation drains,
+    // and the round resolves at the deadline whether or not anyone has chosen
+    const owing = s.fight.picks.some((m, p) => !m && (s.players[p].bot || s.players[p].away));
+    return owing ? Math.min(s.busy + PICK_MS, s.fight.deadline) : s.fight.deadline;
+  }
   const ready = s.busy + (s.phase === "draft" ? 1300 : 450);
   const cur = s.players[s.turn];
   return cur.bot ? ready : Math.max(ready, s.deadline + 1);
@@ -587,6 +737,7 @@ export const due = (s: Schedulable, now: number) => now >= dueAt(s);
 /** moves bots and absent players along; returns true when something changed */
 export function tick(s: State, now: number) {
   if (!due(s, now)) return false;
+  if (s.phase === "fight") return fightTick(s, now);
   const cur = s.players[s.turn];
   if (!cur.bot) cur.away = true;
   botAct(s);
@@ -601,6 +752,7 @@ export type Action =
   | { t: "roll" }
   | { t: "go"; to: number }
   | { t: "pick"; n: number; d: number }
+  | { t: "fight"; move: Move }
   | { t: "end" }
   | { t: "emote"; e: number }
   | { t: "again" }
@@ -637,7 +789,12 @@ export function act(s: State, token: string, a: Action) {
     return;
   }
   if (s.phase === "over") {
-    if (a.t === "again") { s.phase = "lobby"; s.cells = []; s.winner = -1; }
+    if (a.t === "again") { s.phase = "lobby"; s.cells = []; s.fight = null; s.winner = -1; }
+    return;
+  }
+  // an encounter is played at once, not in turn order: anyone may choose any time
+  if (s.phase === "fight") {
+    if (a.t === "fight") choose(s, p, a.move);
     return;
   }
   if (p !== s.turn) return;
