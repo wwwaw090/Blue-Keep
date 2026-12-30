@@ -3,7 +3,7 @@
 @font-face { font-family: "Pixel"; src: url("/fonts/pixel.ttf"); font-weight: 400 700; font-display: swap; size-adjust: 118%; }
 
 :root { color-scheme: dark; }
-body { background: #0b1430; font-family: "Pixel", ui-monospace, monospace; overflow: hidden; user-select: none; -webkit-tap-highlight-color: transparent; }
+body { background: #0b1430; font-family: "Pixel", ui-monospace, monospace; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .px { image-rendering: pixelated; }
 
 .scene { height: 100dvh; width: 100vw; overflow: hidden; background-size: cover; background-position: center; image-rendering: pixelated; }
@@ -81,5 +81,8 @@ button:enabled:hover > .spot, button:enabled:hover > .spot-new { background: #ff
 @keyframes drain { to { transform: scaleX(0); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .bob, .pulse, .pulse-btn, .float-logo, .quake, .quake-once, .confetti, .arrow { animation: none; }
+  .bob, .pulse, .pulse-btn, .float-logo, .quake, .quake-once, .confetti, .arrow,
+  .dice-btn, .tumble, .tumble-slow, .hop, .deal, .slide-by, .glow, .flag-in, .room-in, .pop { animation: none; }
+  .card { transition: none; }
+  .card:enabled:hover, .card:enabled:focus-visible { transform: none; }
 }

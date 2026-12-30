@@ -4,9 +4,12 @@ services:
     name: blue-keep
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run build
-    startCommand: npx next start --hostname 0.0.0.0 --port $PORT
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Optional. Set it in the dashboard; games are then kept across deploys.
+      - key: DATABASE_URL
+        sync: false

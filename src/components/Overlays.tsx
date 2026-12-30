@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
-import { ROOMS, WHEEL, dirBetween, needOf, rotations, type View } from "@/game/engine";
+import { useEffect, useRef, useState } from "react";
+import { DIRS, ROOMS, WHEEL, dirBetween, needOf, rotations, type View } from "@/game/engine";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -98,7 +98,7 @@ function Perks({ room }: { room: string }) {
 export function Draft({ view, mine, onPick }: { view: View; mine: boolean; onPick: (n: number, d: number) => void }) {
   const dr = view.draft!;
   const side = dirBetween(dr.cell, dr.from);
-  const entry = [1, 2, 4, 8][side];
+  const entry = DIRS[side]?.bit ?? 0;
   const pl = view.players[view.turn];
   const [turns, setTurns] = useState([0, 0, 0]);
   const edge = ["left-1/2 top-0 -translate-x-1/2 -translate-y-1/3", "right-0 top-1/2 translate-x-1/3 -translate-y-1/2", "bottom-0 left-1/2 -translate-x-1/2 translate-y-1/4", "left-0 top-1/2 -translate-x-1/3 -translate-y-1/2"][side];
@@ -135,6 +135,15 @@ export function Draft({ view, mine, onPick }: { view: View; mine: boolean; onPic
 }
 
 export function Help({ need, onClose }: { need: number; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  // a dialog that cannot be dismissed by keyboard is a trap
+  useEffect(() => close.current?.focus(), []);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [onClose]);
+
   const rows: [string, string[]][] = [
     ["Roll. Walk.", ["die-5", "next", "boots"]],
     ["Step out. Build.", ["blueprint", "next", "room-garden"]],
@@ -142,25 +151,31 @@ export function Help({ need, onClose }: { need: number; onClose: () => void }) {
     [`${need} flags. Throne. Win!`, [...Array(need).fill("flag-0"), "next", "throne"]],
   ];
   return (
-    <button type="button" aria-label="Close help" onClick={onClose} className="fixed inset-0 z-50 grid cursor-pointer place-items-center bg-[#060c1ee0] p-4">
-      <div className="grid w-full max-w-3xl grid-cols-2 gap-3 sm:gap-5">
-        {rows.map(([text, icons], i) => (
-          <div key={text} className="parchment deal flex flex-col items-center gap-3" style={{ animationDelay: `${i * 130}ms` }}>
-            <div className="flex h-20 items-center justify-center gap-1 sm:h-32 sm:gap-3">
-              {icons.map((n, k) => <Icon key={k} n={n} className={n === "next" ? "h-6 sm:h-9" : icons.length > 3 && n !== "throne" ? "h-9 sm:h-16" : "h-14 sm:h-24"} />)}
+    <div role="dialog" aria-modal="true" aria-labelledby="help-title" onClick={onClose}
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#060c1ee0] p-4">
+      <div onClick={(e) => e.stopPropagation()} className="flex w-full max-w-3xl flex-col items-center gap-4">
+        <h2 id="help-title" className="sr-only">How to play</h2>
+        <div className="grid w-full grid-cols-2 gap-3 sm:gap-5">
+          {rows.map(([text, icons], i) => (
+            <div key={text} className="parchment deal flex flex-col items-center gap-3" style={{ animationDelay: `${i * 130}ms` }}>
+              <div className="flex h-20 items-center justify-center gap-1 sm:h-32 sm:gap-3">
+                {icons.map((n, k) => <Icon key={k} n={n} className={n === "next" ? "h-6 sm:h-9" : icons.length > 3 && n !== "throne" ? "h-9 sm:h-16" : "h-14 sm:h-24"} />)}
+              </div>
+              <div className="text-center text-base font-bold text-[#4a2c18] sm:text-2xl">{text}</div>
             </div>
-            <div className="text-center text-base font-bold text-[#4a2c18] sm:text-2xl">{text}</div>
-          </div>
-        ))}
+          ))}
+        </div>
+        <button ref={close} type="button" onClick={onClose} className="btn blue text-xl">Close</button>
       </div>
-    </button>
+    </div>
   );
 }
 
 export function Victory({ view, onAgain, onHome }: { view: View; onAgain: () => void; onHome: () => void }) {
   const hero = view.players[view.winner]?.hero ?? 0;
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center overflow-hidden bg-[#060c1ed0]">
+    <div role="dialog" aria-modal="true" aria-labelledby="victory-title" className="fixed inset-0 z-40 grid place-items-center overflow-hidden bg-[#060c1ed0]">
+      <h2 id="victory-title" className="sr-only">Hero {hero + 1} wins</h2>
       {Array.from({ length: 46 }, (_, i) => (
         <span key={i} className="confetti" style={{ left: `${(i * 37) % 100}%`, background: HUE[i % 4], animationDelay: `${(i % 12) * 0.23}s`, animationDuration: `${2.4 + (i % 5) * 0.4}s` }} />
       ))}

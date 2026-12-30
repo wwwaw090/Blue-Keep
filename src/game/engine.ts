@@ -9,7 +9,7 @@ export const STARTS = [0, 62, 8, 54];
 export const needOf = (s: { players: unknown[]; round: number }) => (s.players.length > 3 || s.round > 12 ? 2 : 3);
 
 export const N = 1, E = 2, S = 4, WEST = 8;
-const DIRS = [
+export const DIRS = [
   { bit: N, dx: 0, dy: -1, opp: S },
   { bit: E, dx: 1, dy: 0, opp: WEST },
   { bit: S, dx: 0, dy: 1, opp: N },
@@ -138,7 +138,18 @@ export function newGame(code: string): State {
 const newPlayer = (hero: number, token: string, bot: boolean): Player =>
   ({ hero, token, bot, away: false, pos: 0, gem: 2, key: 1, sword: 0 });
 
-export const flagsOf = (s: Pick<State, "cells">, p: number) => s.cells.filter((c) => c?.flag === p).length;
+/**
+ * What the movement helpers actually read: the board, who is standing where, and the
+ * round. `State` and the public `View` both satisfy it, so the client can reuse them
+ * without casting a `View` to a `State`.
+ */
+export type BoardState = {
+  cells: (Cell | null)[];
+  players: { pos: number; key: number }[];
+  round: number;
+};
+
+export const flagsOf = (s: Pick<BoardState, "cells">, p: number) => s.cells.filter((c) => c?.flag === p).length;
 
 function step(i: number, k: number) {
   const x = (i % W) + DIRS[k].dx, y = Math.floor(i / W) + DIRS[k].dy;
@@ -147,7 +158,11 @@ function step(i: number, k: number) {
 export function dirBetween(a: number, b: number) {
   return DIRS.findIndex((_, k) => step(a, k) === b);
 }
-/** a doorway on either side of a shared wall is enough to walk through */
+/**
+ * A doorway on either side of a shared wall is enough to walk through. Towers and the
+ * throne carry no doorways of their own (see `start`), so they only open where a room
+ * opens onto them.
+ */
 export function isOpen(cells: (Cell | null)[], a: number, k: number) {
   const j = step(a, k), A = cells[a], B = j < 0 ? null : cells[j];
   return !!A && !!B && !!((A.d & DIRS[k].bit) | (B.d & DIRS[k].opp));
@@ -163,13 +178,13 @@ export function rotations(room: string, entry: number) {
   return out;
 }
 
-const hostile = (s: State, p: number, i: number) => {
+const hostile = (s: BoardState, p: number, i: number) => {
   const c = s.cells[i];
   return c?.r === "courtyard" && c.flag !== p && (c.flag >= 0 || s.players[p].key > 0);
 };
 
 /** every square the player can walk to with the given steps */
-export function reach(s: State, p: number, max: number) {
+export function reach(s: BoardState, p: number, max: number) {
   const from = s.players[p].pos;
   const dist = new Map<number, number>([[from, 0]]);
   const prev = new Map<number, number>();
@@ -195,7 +210,7 @@ export function reach(s: State, p: number, max: number) {
   return { dist, prev };
 }
 
-export function pathTo(s: State, p: number, to: number, max: number) {
+export function pathTo(s: BoardState, p: number, to: number, max: number) {
   const { dist, prev } = reach(s, p, max);
   if (!dist.has(to)) return null;
   const path: number[] = [];
@@ -204,7 +219,7 @@ export function pathTo(s: State, p: number, to: number, max: number) {
 }
 
 /** Nobody may ever be walled in: knock through a wall if a player has nowhere new to go. */
-function keepOpen(s: State) {
+function keepPlayersOpen(s: State) {
   for (const pl of s.players) {
     for (let guard = 0; guard < 70; guard++) {
       const seen = new Set([pl.pos]), q = [pl.pos];
@@ -228,9 +243,42 @@ function keepOpen(s: State) {
       if (!walls.length) break;
       const [i, k] = pick(walls);
       s.cells[i]!.d |= DIRS[k].bit;
+      // open the far side too, so the hallway exists on both sides of the wall
+      const far = step(i, k);
+      if (far >= 0 && s.cells[far]) s.cells[far]!.d |= DIRS[k].opp;
       emit(s, { t: "place", i, cell: { ...s.cells[i]!, it: [...s.cells[i]!.it] } });
     }
   }
+}
+
+/**
+ * Nor may an objective be sealed off. Towers and the throne carry no doors of their own,
+ * so four rooms built facing away from one would make it unreachable — and the game
+ * unwinnable. While a neighbour is still unbuilt the board can still open it, so this
+ * only acts once a goal is fully enclosed.
+ */
+function keepGoalsOpen(s: State) {
+  for (const goal of [...TOWERS, THRONE]) {
+    if (!s.cells[goal]) continue;
+    const sides: [number, number][] = [];
+    for (let k = 0; k < 4; k++) {
+      const j = step(goal, k);
+      if (j >= 0) sides.push([k, j]);
+    }
+    if (!sides.length) continue;
+    if (sides.some(([, j]) => !s.cells[j])) continue; // still buildable, leave it alone
+    if (sides.some(([k]) => isOpen(s.cells, goal, k))) continue; // already open somewhere
+    const [k, j] = pick(sides);
+    s.cells[j]!.d |= DIRS[k].opp;
+    s.cells[goal]!.d |= DIRS[k].bit;
+    emit(s, { t: "place", i: j, cell: { ...s.cells[j]!, it: [...s.cells[j]!.it] } });
+  }
+}
+
+/** keeps the board playable: nobody walled in, no objective sealed off */
+export function stabilise(s: State) {
+  keepPlayersOpen(s);
+  keepGoalsOpen(s);
 }
 
 function gain(s: State, p: number, k: Item, n: number, at = s.players[p].pos) {
@@ -368,7 +416,7 @@ function build(s: State, p: number, n: number, doors: number) {
   s.draft = null;
   s.phase = "move";
   enter(s, p, dr.cell);
-  if (s.winner < 0) keepOpen(s);
+  if (s.winner < 0) stabilise(s);
   settle(s);
 }
 
@@ -416,7 +464,7 @@ function spin(s: State) {
       s.cells[i] = null;
       if (s.ghost === i) s.ghost = THRONE;
       emit(s, { t: "collapse", i });
-      keepOpen(s);
+      stabilise(s);
     }
   }
   if (k === "swap") {
@@ -434,15 +482,22 @@ function spin(s: State) {
   }
 }
 
+/** the doorways of a cell that face the inside of the board */
+const edgeDoors = (i: number) => DIRS.reduce((m, d, k) => (step(i, k) >= 0 ? m | d.bit : m), 0);
+
 function start(s: State) {
   s.players.sort((a, b) => a.hero - b.hero);
   s.cells = Array(W * H).fill(null);
-  const make = (r: string): Cell => ({ r, d: 15, it: [], flag: -1 });
-  s.cells[THRONE] = make("crown-room");
-  TOWERS.forEach((i) => (s.cells[i] = make("courtyard")));
+  const make = (r: string, doors: number): Cell => ({ r, d: doors, it: [], flag: -1 });
+  // Towers and the throne start with no doorways of their own: one opens only where a
+  // neighbouring room has a hallway pointing at it, so a wall between you and a tower
+  // really is a wall.
+  s.cells[THRONE] = make("crown-room", 0);
+  TOWERS.forEach((i) => (s.cells[i] = make("courtyard", 0)));
   s.players.forEach((p, k) => {
     Object.assign(p, newPlayer(p.hero, p.token, p.bot), { pos: STARTS[k] });
-    s.cells[STARTS[k]] = make("foyer");
+    // a foyer in the corner still needs both of its inside walls open to start
+    s.cells[STARTS[k]] = make("foyer", edgeDoors(STARTS[k]));
   });
   s.turn = rnd(s.players.length);
   // a rotated order keeps the event wheel at the end of a full round
@@ -545,14 +600,31 @@ function roll(s: State) {
   if (s.bonus) { s.steps += s.bonus; emit(s, { t: "steps", p: s.turn, n: s.bonus }); }
 }
 
+/**
+ * When the current player is due to move: bots act once the animation queue drains,
+ * humans once their turn clock runs out. `NEVER` means "nothing is scheduled".
+ */
+export const NEVER = 253402300799000; // 9999-12-31T23:59:59Z, a legal timestamptz
+
+type Schedulable = Pick<State, "phase" | "busy" | "deadline" | "turn"> & { players: { bot: boolean }[] };
+
+export function dueAt(s: Schedulable): number {
+  if (s.phase === "lobby" || s.phase === "over") return NEVER;
+  const ready = s.busy + (s.phase === "draft" ? 1300 : 450);
+  const cur = s.players[s.turn];
+  return cur.bot ? ready : Math.max(ready, s.deadline + 1);
+}
+
+/** whether `tick` would change anything at `now` — the cheap question the poll path asks */
+export const due = (s: Schedulable, now: number) => now >= dueAt(s);
+
 /** moves bots and absent players along; returns true when something changed */
 export function tick(s: State, now: number) {
-  if (s.phase === "lobby" || s.phase === "over") return false;
+  if (!due(s, now)) return false;
   const cur = s.players[s.turn];
-  if (now < s.busy + (s.phase === "draft" ? 1300 : 450)) return false;
-  if (cur.bot) { botAct(s); return true; }
-  if (now > s.deadline) { cur.away = true; botAct(s); return true; }
-  return false;
+  if (!cur.bot) cur.away = true;
+  botAct(s);
+  return true;
 }
 
 export type Action =
