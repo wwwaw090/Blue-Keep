@@ -394,6 +394,14 @@ describe("the guardian of the top tower", () => {
     expect(s.cells[tower]!.flag).toBe(-1);
   });
 
+  it("lets a seated hero play while the turn marker sits on someone else", () => {
+    // the guardian may be summoned by any seat, so the hand cannot depend on whose turn it is
+    const { s, me, seat } = summoned();
+    s.turn = (seat + 1) % s.players.length;
+    act(s, me.token, { t: "fight", move: "strike" });
+    expect(s.fight!.picks[seat]).toBe("strike");
+  });
+
   it("takes one choice per hero per round", () => {
     const { s, me, seat } = summoned();
     act(s, me.token, { t: "fight", move: "guard" });
