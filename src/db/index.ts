@@ -1,24 +1,29 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
-
+/**
+ * The database is optional (see README), so nothing here may throw at import time —
+ * a static `import "@/db"` from a script or a health check must stay harmless.
+ */
 const globalForDb = globalThis as typeof globalThis & {
-  __arenaNextJsPostgresqlPool?: Pool;
+  __blueKeepPool?: Pool;
+  __blueKeepDb?: ReturnType<typeof drizzle>;
 };
 
-export const pool =
-  globalForDb.__arenaNextJsPostgresqlPool ??
-  new Pool({
-    connectionString: databaseUrl,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__arenaNextJsPostgresqlPool = pool;
+export function getPool(): Pool {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set: games can only use in-memory storage");
+  return (globalForDb.__blueKeepPool ??= new Pool({ connectionString: url }));
 }
 
-export const db = drizzle(pool);
+export function getDb() {
+  return (globalForDb.__blueKeepDb ??= drizzle(getPool()));
+}
+
+/** closes the pool (tests, or a graceful shutdown) */
+export async function closeDb() {
+  const pool = globalForDb.__blueKeepPool;
+  globalForDb.__blueKeepPool = undefined;
+  globalForDb.__blueKeepDb = undefined;
+  if (pool) await pool.end();
+}

@@ -2,13 +2,22 @@ import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/**
+ * Liveness by default: if this route answers, the process is up, so Render should not
+ * recycle an instance because Postgres blinked. `?deep=1` is the readiness check — it
+ * proves the pool works and the games table is there — and is the one allowed to 503.
+ */
+export async function GET(req: Request) {
+  const deep = new URL(req.url).searchParams.get("deep") === "1";
   if (!process.env.DATABASE_URL) return Response.json({ ok: true, storage: "memory" });
+
   try {
-    const { db } = await import("@/db");
-    await db.execute(sql`select 1`);
+    const { getDb } = await import("@/db");
+    await getDb().execute(deep ? sql`select 1 from games limit 1` : sql`select 1`);
     return Response.json({ ok: true, storage: "postgres" });
-  } catch {
-    return Response.json({ ok: false }, { status: 500 });
+  } catch (e) {
+    console.error("health check failed", e);
+    if (deep) return Response.json({ ok: false, storage: "postgres" }, { status: 503 });
+    return Response.json({ ok: true, storage: "postgres", database: "down" });
   }
 }

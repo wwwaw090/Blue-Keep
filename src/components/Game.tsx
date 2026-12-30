@@ -12,7 +12,11 @@ async function api(path: string, body: object): Promise<View | null> {
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
-const setUrl = (code: string | null) => history.replaceState(null, "", code ? `?room=${code}` : location.pathname);
+const setUrl = (code: string | null, push = false) => {
+  const url = code ? `?room=${code}` : location.pathname;
+  if (push) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+};
 
 function SoundButton() {
   const [off, setOff] = useState(false);
@@ -32,10 +36,17 @@ export default function Game() {
     addEventListener("keydown", on);
     const code = new URLSearchParams(location.search).get("room");
     if (code) void api(`/api/games/${encodeURIComponent(code)}`, { action: { t: "join" } }).then((v) => (v ? setFirst(v) : setUrl(null)));
-    return () => { removeEventListener("pointerdown", on); removeEventListener("keydown", on); };
+    // the room is in the URL, so Back should leave the table rather than the whole site
+    const pop = () => { if (!new URLSearchParams(location.search).get("room")) setFirst(null); };
+    addEventListener("popstate", pop);
+    return () => {
+      removeEventListener("pointerdown", on);
+      removeEventListener("keydown", on);
+      removeEventListener("popstate", pop);
+    };
   }, []);
 
-  const enter = (v: View) => { setUrl(v.code); setFirst(v); };
+  const enter = (v: View) => { setUrl(v.code, true); setFirst(v); };
   const home = useCallback(() => { setUrl(null); setFirst(null); }, []);
   return first ? <Table key={first.code} first={first} home={home} /> : <Home enter={enter} />;
 }
@@ -213,7 +224,12 @@ function Table({ first, home }: { first: View; home: () => void }) {
         )}
       </aside>
 
-      {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell + "-" + view.seq} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
+      {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
+      <p className="sr-only" role="status">
+        {view.phase === "over"
+          ? `Hero ${(view.players[view.winner]?.hero ?? 0) + 1} wins in round ${view.round}`
+          : `Round ${view.round}. Hero ${cur.hero + 1}'s turn.`}
+      </p>
       <FxLayer fx={fx} view={view} />
       {view.phase === "over" && !playing && <Victory view={view} onAgain={() => void send({ t: "again" })} onHome={home} />}
       {help && <Help need={needOf(view)} onClose={() => { sfx("click"); setHelp(false); }} />}

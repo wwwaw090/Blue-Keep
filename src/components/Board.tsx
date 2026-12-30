@@ -1,6 +1,6 @@
 "use client";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { H, ROOMS, THRONE, W, flagsOf, needOf, pathTo, reach, type State, type View } from "@/game/engine";
+import { H, ROOMS, THRONE, W, flagsOf, needOf, pathTo, reach, type View } from "@/game/engine";
 import type { Floater } from "@/game/useGame";
 import { Room, shownDoors } from "./Room";
 
@@ -34,10 +34,10 @@ function BoardView({ view, mine, floats, bubbles, shake, onGo }: Props) {
 
   const { cells, players } = view;
   const active = mine && view.phase === "move";
-  // the rules engine only reads board fields here, so the public view is enough
-  const spots = useMemo(() => (active ? reach(view as unknown as State, view.me, view.steps).dist : null), [active, view]);
+  // the movement helpers take the subset of a state a board has, so no cast is needed
+  const spots = useMemo(() => (active ? reach(view, view.me, view.steps).dist : null), [active, view]);
   const trail = useMemo(
-    () => (active && hover >= 0 ? pathTo(view as unknown as State, view.me, hover, view.steps) ?? [] : []),
+    () => (active && hover >= 0 ? pathTo(view, view.me, hover, view.steps) ?? [] : []),
     [active, hover, view],
   );
   const best = Math.max(0, ...players.map((_, p) => flagsOf(view, p)));
