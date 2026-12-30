@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { DIRS, GUARDIAN, INTENTS, ROOMS, SPECIALS, WHEEL, dirBetween, needOf, rotations, type Intent, type Move, type View } from "@/game/engine";
+import { DIRS, GUARDIAN, INTENTS, ROOMS, SPECIALS, WHEEL, canPlay, dirBetween, needOf, rotations, waitingOn, type Intent, type Move, type View } from "@/game/engine";
 import type { Fx } from "@/game/useGame";
 import { sfx } from "@/game/audio";
 import { HUE } from "./Board";
@@ -194,11 +194,10 @@ function Card({ icon, name, blurb, disabled, onClick }: { icon: string; name: st
   );
 }
 
-export function Fight({ view, mine, onMove }: { view: View; mine: boolean; onMove: (m: Move) => void }) {
+export function Fight({ view, onMove }: { view: View; onMove: (m: Move) => void }) {
   const f = view.fight!;
   const me = view.players[view.me];
-  const minePick = mine ? f.picks[view.me] : null;
-  const waiting = view.players.filter((_, i) => !f.picks[i]);
+  const waiting = waitingOn(view);
   const hp = Math.round((f.hp / f.max) * 100);
   const intent = INTENTS[f.intent];
   return (
@@ -238,7 +237,7 @@ export function Fight({ view, mine, onMove }: { view: View; mine: boolean; onMov
           })}
         </div>
 
-        {mine && !minePick ? (
+        {canPlay(view) ? (
           <div className="flex items-start justify-center gap-2">
             <Card icon="sword" name="Strike" blurb="2 damage · a sword makes it 4" disabled={false} onClick={() => onMove("strike")} />
             <Card icon="door" name="Guard" blurb="Keeps you out of its reach" disabled={false} onClick={() => onMove("guard")} />
@@ -246,11 +245,13 @@ export function Fight({ view, mine, onMove }: { view: View; mine: boolean; onMov
           </div>
         ) : (
           <p className="text-center text-lg text-white/80">
-            {minePick
-              ? "Card played — waiting for the table"
-              : waiting.length
-                ? `Waiting for ${waiting.map((p) => `Hero ${p.hero + 1}`).join(", ")}`
-                : "Resolving…"}
+            {view.me < 0
+              ? "Watching"
+              : f.picks[view.me]
+                ? "Card played — waiting for the table"
+                : waiting.length
+                  ? `Waiting for ${waiting.map((h) => `Hero ${h + 1}`).join(", ")}`
+                  : "Resolving…"}
           </p>
         )}
       </div>

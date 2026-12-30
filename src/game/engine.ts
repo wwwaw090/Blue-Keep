@@ -873,3 +873,13 @@ export function view(s: State, token: string, v: number): View {
     host: me >= 0 && s.players.findIndex((x) => !x.bot) === me,
   };
 }
+
+/**
+ * Whether this caller has a card left to play in the encounter. Whose turn it is must not
+ * come into it: any seat may be the one that summoned the guardian, and the hand belongs to
+ * every seated hero. A spectator (`me === -1`) never has one.
+ */
+export const canPlay = (v: View) => v.phase === "fight" && !!v.fight && v.me >= 0 && !v.fight.picks[v.me];
+
+/** the heroes the encounter is still waiting on, by hero number */
+export const waitingOn = (v: View) => (v.fight ? v.players.filter((_, i) => !v.fight!.picks[i]).map((p) => p.hero) : []);

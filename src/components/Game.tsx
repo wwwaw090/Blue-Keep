@@ -224,10 +224,8 @@ function Table({ first, home }: { first: View; home: () => void }) {
         )}
       </aside>
 
-      {/* an encounter is played out of turn: the hand belongs to every seated hero, no matter
-          whose turn summoned the guardian or how far behind the animation queue is */}
       {view.phase === "fight" && view.fight && (
-        <Fight view={view} mine={view.me >= 0} onMove={(move) => { sfx("click"); void send({ t: "fight", move }); }} />
+        <Fight view={view} onMove={(move) => { sfx("click"); void send({ t: "fight", move }); }} />
       )}
       {view.phase === "draft" && view.draft && !playing && <Draft key={view.draft.cell} view={view} mine={mine} onPick={(n, d) => { sfx("click"); void send({ t: "pick", n, d }); }} />}
       <p className="sr-only" role="status">

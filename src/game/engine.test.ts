@@ -14,6 +14,7 @@ import {
   W,
   WEST,
   act,
+  canPlay,
   due,
   dueAt,
   flagsOf,
@@ -25,6 +26,8 @@ import {
   stabilise,
   rotations,
   tick,
+  view,
+  waitingOn,
   type BoardState,
   type Cell,
   type Intent,
@@ -379,7 +382,8 @@ describe("the guardian of the top tower", () => {
     expect(s.fight).toBeNull();
     // a storm on the wheel can clear a tower straight after, so check the claim itself
     expect(s.events.some((e) => e.t === "flag" && e.i === tower && e.p === seat)).toBe(true);
-    expect(me.key).toBe(0);
+    // a "keys" spin on the wheel can hand one straight back, so check the spend, not the balance
+    expect(s.events.some((e) => e.t === "item" && e.k === "key" && e.n === -1 && e.p === seat)).toBe(true);
   });
 
   it("drives you back out if the table cannot finish it", () => {
@@ -436,5 +440,58 @@ describe("the guardian of the top tower", () => {
     act(feint.s, feint.me.token, { t: "fight", move: "special" });
     settleRound(feint.s);
     expect(feint.s.fight!.hp).toBe(guardianHp(2) - 2); // the feint does no damage, and blocks the mend
+  });
+});
+
+describe("who gets a hand in the encounter", () => {
+  const tower = GUARDIAN.tower;
+
+  /** a three-seat table where the golem is summoned by a seat that is not the human's */
+  const table = () => {
+    const s = newGame("TEST");
+    act(s, TOKENS[0], { t: "join" });
+    act(s, TOKENS[0], { t: "bot", hero: 1 });
+    act(s, TOKENS[0], { t: "bot", hero: 2 });
+    act(s, TOKENS[0], { t: "start" });
+    const seat = s.players.findIndex((p) => !p.bot);
+    const me = s.players[seat];
+    me.pos = tower - W;
+    me.key = 1;
+    s.cells[tower - W] = cell("hall", N | E | S | WEST);
+    s.turn = seat; // the hero has to be able to step in before the marker moves on
+    return { s, me, seat };
+  };
+
+  it("offers a card to a seated hero whose turn it is not", () => {
+    const { s, me, seat } = table();
+    s.phase = "move";
+    s.steps = 3;
+    act(s, me.token, { t: "go", to: tower });
+    expect(s.phase).toBe("fight");
+    // the marker moves on, as it does when a bot is the one who summoned it
+    s.turn = (seat + 1) % s.players.length;
+    const mine = view(s, me.token, 1);
+    expect(mine.me).toBe(seat);
+    expect(canPlay(mine)).toBe(true);
+    expect(waitingOn(mine)).toContain(me.hero);
+  });
+
+  it("takes the card away once it has been played", () => {
+    const { s, me } = table();
+    s.phase = "move";
+    s.steps = 3;
+    act(s, me.token, { t: "go", to: tower });
+    act(s, me.token, { t: "fight", move: "guard" });
+    expect(canPlay(view(s, me.token, 2))).toBe(false);
+  });
+
+  it("gives a spectator no hand at all", () => {
+    const { s } = table();
+    s.phase = "move";
+    s.steps = 3;
+    act(s, s.players.find((p) => !p.bot)!.token, { t: "go", to: tower });
+    const watcher = view(s, "z".repeat(16), 3);
+    expect(watcher.me).toBe(-1);
+    expect(canPlay(watcher)).toBe(false);
   });
 });
