@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action, Ev, View, WheelKind } from "./engine";
 import { say, sfx } from "./audio";
+import { SPECIALS } from "./engine";
 
 export type Fx =
   | { k: "dice"; p: number; dice: number[]; rolling: boolean }
@@ -9,6 +10,8 @@ export type Fx =
   | { k: "turn"; p: number }
   | { k: "ready"; p: number };
 export interface Floater { id: number; at: number; icon: string; n: number }
+/** a number or a word that pops over the encounter: damage, an item lost, a card's buff */
+export interface Pop { id: number; side: "foe" | "hero"; p?: number; text: string; tone: "hit" | "loss" | "gain" | "buff" }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -26,6 +29,7 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
   const [shown, setShown] = useState<View | null>(first);
   const [playing, setPlaying] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [fx, setFx] = useState<Fx | null>(null);
   const [floats, setFloats] = useState<Floater[]>([]);
   const [bubbles, setBubbles] = useState<Record<number, number>>({});
@@ -37,6 +41,14 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
   const version = useRef(first?.v ?? 0);
   const lastEv = useRef(first?.seq ?? 0);
   const sending = useRef(false);
+
+  const [pops, setPops] = useState<Pop[]>([]);
+  const popId = useRef(0);
+  const pop = useCallback((side: Pop["side"], text: string, tone: Pop["tone"], p?: number) => {
+    const id = ++popId.current;
+    setPops((x) => [...x, { id, side, text, tone, p }]);
+    setTimeout(() => setPops((x) => x.filter((y) => y.id !== id)), 1150);
+  }, []);
 
   const float = useCallback((id: number, at: number, icon: string, n: number) => {
     setFloats((f) => [...f, { id, at, icon, n }]);
@@ -152,13 +164,69 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         sfx("win", 0.8); setTimeout(() => say("crowned"), 900);
         await sleep(700);
         break;
+      case "guardian":
+        sfx("quake"); say("tower");
+        edit((v) => {
+          v.phase = "fight";
+          v.fight = { tower: e.tower, by: e.by, from: v.players[e.by].pos, hp: e.hp, max: e.max, round: e.round, intent: e.intent, picks: v.players.map(() => null) };
+        });
+        await sleep(900);
+        break;
+      case "pick": {
+        edit((v) => { if (v.fight) v.fight.picks[e.p] = e.move; });
+        const pl = cur.current!.players[e.p];
+        if (e.move === "special") pop("hero", SPECIALS[pl.hero].name.toUpperCase(), "buff", e.p);
+        else if (e.p !== me) sfx(e.move === "strike" ? "sword" : "click", 0.25);
+        break;
+      }
+      case "hit":
+        sfx("sword", 0.5);
+        pop("foe", `-${e.dmg}`, "hit");
+        await sleep(220);
+        break;
+      case "wound":
+        edit((v) => { if (v.fight) v.fight.hp = e.hp; });
+        sfx("trap", 0.4);
+        setShake(true);
+        setTimeout(() => setShake(false), 320);
+        await sleep(360);
+        break;
+      case "claw":
+        sfx("lose");
+        pop("hero", "−1 item", "loss", e.p);
+        await sleep(320);
+        break;
+      case "safe":
+        sfx("click", 0.3);
+        pop("hero", "blocked", "buff", e.p);
+        await sleep(200);
+        break;
+      case "round":
+        edit((v) => { if (v.fight) { v.fight.round = e.round; v.fight.intent = e.intent; v.fight.picks = v.players.map(() => null); } });
+        break;
+      case "mend":
+        edit((v) => { if (v.fight) v.fight.hp = e.hp; });
+        sfx("gem", 0.5);
+        pop("foe", "+2", "gain");
+        await sleep(260);
+        break;
+      case "slain":
+        sfx("win", 0.7);
+        edit((v) => { v.fight = null; v.phase = "move"; });
+        await sleep(900);
+        break;
+      case "repel":
+        sfx("lose");
+        edit((v) => { v.fight = null; v.phase = "move"; });
+        await sleep(700);
+        break;
       case "emote":
         sfx("emote");
         setBubbles((b) => ({ ...b, [e.p]: e.e }));
         setTimeout(() => setBubbles((b) => { const n = { ...b }; delete n[e.p]; return n; }), 2200);
         break;
     }
-  }, [float]);
+  }, [float, pop]);
 
   const receive = useCallback(async (v: View) => {
     if (v.v < version.current) return;
@@ -217,9 +285,11 @@ export function useGame(code: string | null, first: View | null, onGone: () => v
         body: JSON.stringify({ token: getToken(), action }),
       });
       if (res.ok) void receive(await res.json());
+      // a refused move used to vanish without a trace, which is how a whole card went dead
+      else if (res.status === 400) { setRefused(true); setTimeout(() => setRefused(false), 2400); }
     } catch { /* the poll reports connection trouble */ }
     sending.current = false;
   }, [code, receive]);
 
-  return { shown, playing, offline, fx, floats, bubbles, shake, send };
+  return { shown, playing, offline, refused, fx, floats, bubbles, shake, pops, send };
 }

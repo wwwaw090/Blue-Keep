@@ -55,6 +55,8 @@ try {
 const CACHE = "public, max-age=604800, stale-while-revalidate=86400";
 
 const nextConfig: NextConfig = {
+  // baked in at build time so /api/health can say which commit a deploy is actually running
+  env: { build: (process.env.RENDER_GIT_COMMIT ?? "").slice(0, 7) },
   async headers() {
     return [
       { source: "/art/:path*", headers: [{ key: "Cache-Control", value: CACHE }] },

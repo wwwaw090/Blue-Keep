@@ -79,10 +79,51 @@ button:enabled:hover > .spot, button:enabled:hover > .spot-new { background: #ff
 @keyframes quake { 25% { transform: translate(7px,-5px); } 50% { transform: translate(-6px,6px); } 75% { transform: translate(5px,4px); } }
 @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 @keyframes drain { to { transform: scaleX(0); } }
+@keyframes guardian-bob { 50% { translate: 0 -3%; } }
+@keyframes guardian-mend { 50% { filter: drop-shadow(0 0 10px #7fe08a) brightness(1.08); } }
+@keyframes intent-in { from { opacity: 0; translate: 0 6px; } }
+
+/* the encounter is staged like a side-on battle: party on the left, the guardian on the
+   right, the hand fanned along the bottom edge */
+.fight-stage {
+  background-color: #070c18;
+  background-image:
+    radial-gradient(120% 90% at 68% 30%, #2b4370aa 0%, #101a33cc 45%, #060a14f2 100%),
+    url("/art/arena.png");
+  background-size: cover, cover;
+  background-position: center, center 62%;
+  image-rendering: pixelated;
+}
+.fight-floor {
+  background: linear-gradient(180deg, #060a14cc 0%, #060a14f2 45%, #04070f 100%);
+  box-shadow: inset 0 14px 30px -18px #000, inset 0 0 0 2px #000;
+  backdrop-filter: blur(1px);
+}
+.fight-hand { perspective: 900px; }
+.fight-hand .fcard { transform: rotate(var(--r, 0deg)) translateY(var(--y, 0px)); transition: transform .18s ease, filter .18s ease; }
+/* the cards sit in a hand, so each one laps over the last */
+@media (min-width: 640px) { .fight-hand .fcard + .fcard { margin-left: -1.25rem; } }
+@media (min-width: 1024px) { .fight-hand .fcard + .fcard { margin-left: -2.25rem; } }
+.fight-hand .fcard:hover, .fight-hand .fcard:focus-visible { z-index: 5; }
+.fight-hand .fcard:enabled:hover, .fight-hand .fcard:enabled:focus-visible { transform: rotate(0deg) translateY(-14px) scale(1.05); }
+.fight-pop { animation: fight-pop 1.15s ease-out forwards; }
+@keyframes fight-pop {
+  0% { opacity: 0; translate: 0 12px; scale: .7; }
+  22% { opacity: 1; scale: 1.08; }
+  70% { opacity: 1; }
+  100% { opacity: 0; translate: 0 -46px; }
+}
+
+/* the encounter: the guardian breathes, and its telegraph lands with a soft pop */
+.guardian-ready { animation: guardian-bob 2.6s ease-in-out infinite; }
+.guardian-mend { animation: guardian-mend 1.6s ease-in-out infinite; }
+.intent { animation: intent-in .28s ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
   .bob, .pulse, .pulse-btn, .float-logo, .quake, .quake-once, .confetti, .arrow,
-  .dice-btn, .tumble, .tumble-slow, .hop, .deal, .slide-by, .glow, .flag-in, .room-in, .pop { animation: none; }
+  .dice-btn, .tumble, .tumble-slow, .hop, .deal, .slide-by, .glow, .flag-in, .room-in, .pop,
+  .guardian-ready, .guardian-mend, .intent, .fight-pop { animation: none; }
+  .fight-hand .fcard { transition: none; }
   .card { transition: none; }
   .card:enabled:hover, .card:enabled:focus-visible { transform: none; }
 }
